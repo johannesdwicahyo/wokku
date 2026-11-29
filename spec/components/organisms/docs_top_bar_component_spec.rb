@@ -33,4 +33,18 @@ RSpec.describe Organisms::DocsTopBarComponent, type: :component do
     render_inline(described_class.new(active: :guides, locale: :en))
     expect(page).to have_link("Dashboard", href: "/dashboard")
   end
+
+  it "renders a lg:hidden Menu button wired to the sidebar when menu: true" do
+    render_inline(described_class.new(active: :guides, locale: :en, menu: true))
+    btn = page.find("button[aria-controls='docs-sidebar']")
+    expect(btn[:class]).to include("lg:hidden")
+    expect(btn["aria-expanded"]).to eq("false")
+    expect(btn["data-action"]).to eq("click->dropdown#toggle")
+    expect(btn.text).to include("Menu")
+  end
+
+  it "has no Menu button by default" do
+    render_inline(described_class.new(active: :api, locale: :en))
+    expect(page).not_to have_css("[aria-controls='docs-sidebar']")
+  end
 end

@@ -19,17 +19,23 @@ export default class extends Controller {
     if (event.key !== "Escape" || this.menuTarget.classList.contains("hidden")) return
     this.menuTarget.classList.add("hidden")
     this.syncExpanded()
-    this.element.querySelector("[aria-expanded]")?.focus()
+    this.trigger()?.focus()
   }
 
   toggle(event) {
     event.stopPropagation()
+    this.lastTrigger = event.currentTarget
     this.menuTarget.classList.toggle("hidden")
     this.syncExpanded()
   }
 
+  // The toggle that opened us, else the first expanded-aware control.
+  trigger() {
+    return this.lastTrigger?.isConnected ? this.lastTrigger : this.element.querySelector("[aria-expanded]")
+  }
+
   syncExpanded() {
-    const button = this.element.querySelector("[aria-expanded]")
+    const button = this.trigger()
     if (button) button.setAttribute("aria-expanded", String(!this.menuTarget.classList.contains("hidden")))
   }
 

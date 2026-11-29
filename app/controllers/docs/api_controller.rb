@@ -12,6 +12,13 @@ module Docs
     def show
       @slice = Docs::ApiSlice.for(params[:group]) or raise ActiveRecord::RecordNotFound
       respond_to do |format|
+        format.html do
+          @docs_locale = resolve_locale
+          I18n.locale = @docs_locale
+          @docs_tab = :api
+          @groups = Docs::ApiSlice.groups
+          @group = @groups.find { |g| g[:key] == params[:group] }
+        end
         format.json do
           request.session_options[:skip] = true # publicly cached: never set a cookie
           # A host header is client-controlled, so a public cache may only see the configured origin.
@@ -19,13 +26,6 @@ module Docs
           expires_in 5.minutes, public: origin.present?
           # fresh hash: the cached slice stays shared
           render json: @slice.merge("servers" => [ { "url" => origin || request.base_url } ])
-        end
-        format.html do
-          @docs_locale = resolve_locale
-          I18n.locale = @docs_locale
-          @docs_tab = :api
-          @groups = Docs::ApiSlice.groups
-          @group = @groups.find { |g| g[:key] == params[:group] }
         end
       end
     end

@@ -3,11 +3,12 @@ module Organisms
   # EN/ID switch, Dashboard / Sign in. Changelog is a cloud route, so its
   # tab shows only when the host app defines `changelog_path`.
   class DocsTopBarComponent < ApplicationComponent
-    def initialize(active:, locale:)
+    def initialize(active:, locale:, menu: false)
       @active = active.to_sym
       @locale = locale.to_sym
+      @menu = menu
     end
-    attr_reader :locale
+    attr_reader :locale, :menu
 
     def tabs
       list = [

@@ -19,6 +19,16 @@ RSpec.describe "Docs reading layout", type: :request do
     expect(layout).not_to include("SiteNavComponent")
   end
 
+  it "puts a lg:hidden Menu button in the top bar and drops the floating one" do
+    get "/docs"
+    html = Nokogiri::HTML(response.body)
+    btn = html.at_css("header button[aria-controls='docs-sidebar']")
+    expect(btn["class"]).to include("lg:hidden")
+    expect(html.at_css("#docs-sidebar[data-dropdown-target='menu']")).to be_present
+    expect(html.at_css("body")["data-controller"]).to eq("dropdown")
+    expect(response.body).not_to include("fixed bottom-4 right-4")
+  end
+
   it "shows the Changelog tab only when a changelog route exists" do
     get "/docs/getting-started/sign-up"
     has_route = Rails.application.routes.url_helpers.respond_to?(:changelog_path)

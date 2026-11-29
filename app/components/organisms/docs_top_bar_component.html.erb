@@ -10,6 +10,11 @@
     <% end %>
   </nav>
   <div class="ml-auto flex items-center gap-2.5">
+    <% if menu %>
+      <%# Below lg the guide sidebar is hidden; this opens it (dropdown controller on <body>). %>
+      <button type="button" data-action="click->dropdown#toggle" aria-controls="docs-sidebar" aria-expanded="false"
+              class="lg:hidden flex items-center min-h-9 px-2.5 border border-line-strong bg-transparent text-ink font-mono text-[11px] uppercase tracking-[.12em] cursor-pointer"><span aria-hidden="true" class="mr-1.5">≡</span><%= t("docs.top.menu") %></button>
+    <% end %>
     <div class="relative" data-controller="docs-search" data-docs-search-empty-value="<%= t("docs.top.no_results", query: "%{query}") %>">
       <button type="button" data-action="docs-search#open" data-docs-search-target="trigger"
               aria-expanded="false" aria-keyshortcuts="Meta+K Control+K /" aria-label="<%= t("docs.top.search") %>"
