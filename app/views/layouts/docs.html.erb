@@ -19,20 +19,16 @@
   <%= optional_partial "shared/analytics" %>
   <%= yield :head %>
 </head>
-<body class="bg-bg text-ink font-sans antialiased">
+<body class="bg-bg text-ink font-sans antialiased"<%= ' data-controller="dropdown"'.html_safe unless @sidebar.nil? %>>
 
-  <%= render Organisms::DocsTopBarComponent.new(active: @docs_tab || (@path.to_s.start_with?("cli/") ? :cli : :guides), locale: @docs_locale || I18n.locale) %>
+  <%= render Organisms::DocsTopBarComponent.new(active: @docs_tab || (@path.to_s.start_with?("cli/") ? :cli : :guides), locale: @docs_locale || I18n.locale, menu: !@sidebar.nil?) %>
 
   <% if @sidebar.nil? %>
     <%# Full-width pages (API reference) bring their own layout. %>
     <%= yield %>
   <% else %>
-  <div class="docs-grid" data-controller="dropdown">
-    <%# Phones: the sidebar is hidden below lg until opened. %>
-    <button type="button" class="lg:hidden fixed bottom-4 right-4 z-40 bg-bg border border-line-strong text-ink w-12 h-12 flex items-center justify-center text-lg"
-            data-action="click->dropdown#toggle"
-            aria-label="<%= t("docs.top.toggle_sidebar") %>">≡</button>
-    <div class="hidden lg:block docs-grid__side" data-dropdown-target="menu">
+  <div class="docs-grid">
+    <div id="docs-sidebar" class="hidden lg:block docs-grid__side" data-dropdown-target="menu">
       <%= render Organisms::DocsSidebarComponent.new(sidebar: @sidebar, active_path: @path) %>
     </div>
 

@@ -4,7 +4,6 @@ en:
   brand:
     name: "wokku"
     domain: "wokku.cloud"
-    company: "PT Wokku Teknologi Nusantara"
     location: "Made with care in Bali"
   nav:
     pricing: "Pricing"
@@ -60,7 +59,7 @@ en:
       - { tag: "git push · zero downtime",          title: "Manual deploys.",      body: "git push. Done. No scp, no pm2 restart cycles." }
       - { tag: "let's encrypt · auto-renewed",      title: "SSL renewals.",        body: "Let's Encrypt, auto-renewed forever. Stop forgetting." }
       - { tag: "health checks · auto-restart",      title: "Downtime calls.",      body: "Health checks + auto-restart. Your client stops pinging you at 11pm." }
-    flag_caption: "// made in Bali · PT Wokku Teknologi Nusantara"
+    flag_caption: "// made in Bali"
   cta:
     eyebrow: "// ready when you are"
     headline_a: "Your weekend back. Your bill predictable."
@@ -125,7 +124,6 @@ en:
       terms: "Terms"
   footer:
     tagline: "Open-source PaaS. Built in Bali for Indonesian developers."
-    status_ok: "All systems operational"
     cols:
       product:
         head: "Product"
@@ -559,6 +557,7 @@ en:
       dashboard: "Dashboard"
       sign_in: "Sign in"
       toggle_sidebar: "Toggle sidebar"
+      menu: "Menu"
     api:
       title: "API reference"
       groups: "API groups"

@@ -11,6 +11,12 @@ RSpec.describe "Docs API reference", type: :request do
     expect(response).to redirect_to("/docs/api/apps?lang=id")
   end
 
+  it "serves HTML for Accept: */* and has no Menu button (no guide sidebar)" do
+    get "/docs/api/apps", headers: { "Accept" => "*/*" }
+    expect(response.media_type).to eq("text/html")
+    expect(response.body).not_to include("docs-sidebar")
+  end
+
   it "serves a group's slice as JSON with a 5-minute cache" do
     get "/docs/api/apps.json"
     expect(response).to have_http_status(:ok)
