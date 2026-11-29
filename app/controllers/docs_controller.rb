@@ -34,6 +34,31 @@ class DocsController < ApplicationController
     "beta"                     => -> { Wokku.cloud? }
   }.freeze
 
+  # The id guides keep the English loanwords ("app", "backup"), so an
+  # Indonesian query ("aplikasi") found nothing. id word → the English
+  # term(s) as the guides write them; search_index tags each id entry with
+  # the id words whose terms it contains, and docs_search matches on those.
+  ID_SYNONYMS = {
+    "aplikasi" => [ "app" ],
+    "cadangan" => [ "backup" ], "pencadangan" => [ "backup" ],
+    "basis data" => [ "database" ], "basisdata" => [ "database" ],
+    "domain kustom" => [ "custom domain" ],
+    "penyimpanan" => [ "storage" ],
+    "tagihan" => [ "billing", "invoice" ],
+    "tim" => [ "team" ],
+    "server" => [ "server" ],
+    "sertifikat" => [ "SSL", "certificate" ],
+    "pemulihan" => [ "restore" ],
+    "skala" => [ "scale", "scaling" ], "penskalaan" => [ "scale", "scaling" ],
+    "log" => [ "log" ],
+    "variabel lingkungan" => [ "env", "environment variable", "config" ],
+    "templat" => [ "template" ]
+  }.freeze
+  # Whole word, optional plural: "app" hits "apps" but not "WhatsApp"; "log" not "login".
+  ID_SYNONYM_PATTERNS = ID_SYNONYMS.transform_values { |terms| /\b(?:#{terms.map { Regexp.escape(it) }.join("|")})s?\b/i }.freeze
+
+  def self.id_keywords(text) = ID_SYNONYM_PATTERNS.select { |_, re| text.match?(re) }.keys
+
   def show
     raise ActiveRecord::RecordNotFound if gated?(params[:path])
     if (target = MOVED[params[:path]])
@@ -77,7 +102,8 @@ class DocsController < ApplicationController
       headings = content.scan(/^## (.+)/).flatten
       excerpt_source = frontmatter["summary"].presence || content
       body = excerpt_source.gsub(/^#+ /, "").gsub(/```.*?```/m, "").gsub(/:::.*?:::/m, "").gsub(/::\S+/, "").strip[0..300]
-      entries << { title: title, path: path, headings: headings, excerpt: body }
+      keywords = locale == "id" ? self.class.id_keywords([ title, *headings, body ].join(" ")) : []
+      entries << { title: title, path: path, headings: headings, excerpt: body, keywords: keywords }
     end
     render json: entries
   end

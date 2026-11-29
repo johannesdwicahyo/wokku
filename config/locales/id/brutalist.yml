@@ -14,9 +14,9 @@ id:
     get_started: "Coba Gratis"
   hero:
     eyebrow: "// VPS yang nggak gigit balik"
-    body: "Hosting app managed untuk vibecoder, freelancer, dan agensi. Bayar sesuai CPU & RAM yang dipakai, mulai Rp15rb/bulan — harga jelas dalam Rupiah. Patching, SSL, backup, uptime: beres. Install Ghost, WordPress, n8n satu klik. Bayar pakai QRIS."
+    body: "Hosting app managed untuk vibecoder, freelancer, dan agensi. Bayar sesuai CPU & RAM yang dipakai, mulai %{from}/bulan — harga jelas dalam Rupiah. Patching, SSL, backup, uptime: beres. Install Ghost, WordPress, n8n satu klik. Bayar pakai QRIS."
     pill_qris: "QRIS · GoPay · OVO · DANA"
-    pill_price: "Mulai Rp15K / bulan"
+    pill_price: "Mulai %{from} / bulan"
     pill_region: "Server Jakarta · <20ms"
     pill_support: "Support via WhatsApp"
     pill_ai_native: "AI-native"
@@ -25,7 +25,7 @@ id:
     cta_note: "// gratis · tanpa kartu · live ~60 detik"
   compare:
     eyebrow: "// harga yang lain"
-    headline: "Stack sama. Mulai Rp15K."
+    headline: "Stack sama. Mulai %{from}."
     body: "Bayar per CPU & RAM, dalam Rupiah. Bayar pakai QRIS."
     you: "← kamu di sini"
     pays_usd: "Kartu USD"
@@ -36,7 +36,7 @@ id:
       heroku:  { name: "Heroku Eco + addons", price: "~$15",     desc: "Eco dyno + Essential-1 Postgres" }
       vercel:  { name: "Vercel Pro",           price: "$20/user", desc: "Per-seat + overage metering" }
       railway: { name: "Railway Hobby",        price: "$5+",      desc: "Base $5 + metering per-detik" }
-      wokku:   { name: "Wokku Nano",           price: "Rp15K",   desc: "0.25 vCPU · 256 MB · Postgres + Redis gratis · QRIS" }
+      wokku:   { name: "Wokku Nano",           price: "%{from}",   desc: "0.25 vCPU · 256 MB · Postgres + Redis gratis · QRIS" }
   features:
     eyebrow: "// hal kecil, dikerjain bener"
     headline: "Production-grade, sudah include."
@@ -64,7 +64,7 @@ id:
     eyebrow: "// siap kapan kamu siap"
     headline_a: "Weekend kamu balik. Tagihan jelas."
     headline_b: "AI kamu di kursi sopir."
-    body: "3 app gratis selamanya — tidur kalau sepi, bangun sendiri pas dibuka. Mulai Rp15rb/bulan kalau kamu siap. Bayar pakai QRIS, GoPay, atau kartu."
+    body: "3 app gratis selamanya — tidur kalau sepi, bangun sendiri pas dibuka. Mulai %{from}/bulan kalau kamu siap. Bayar pakai QRIS, GoPay, atau kartu."
     deploy: "> coba_gratis()"
     docs: "> baca_docs()"
     chat: "> chat_wa()"
@@ -130,7 +130,7 @@ id:
         links: ["Template", "Harga", "Changelog", "Status"]
       solutions:
         head: "Solusi"
-        links: ["PaaS tanpa ops", "Deploy AI-native", "Hosting mulai Rp15rb", "Aplikasi 1-klik"]
+        links: ["PaaS tanpa ops", "Deploy AI-native", "Hosting mulai %{from}", "Aplikasi 1-klik"]
       getting_started:
         head: "Mulai cepat"
         links: ["Masuk", "Deploy dari template", "Pilih plan", "FAQ"]
@@ -332,7 +332,7 @@ id:
   pricing_tiers:
     section_label: "// harga"
     headline: "Bayar sesuai yang kamu pakai."
-    sub: "Harga per CPU, RAM, dan disk — mulai Rp15rb/bulan per app. 3 app gratis selamanya."
+    sub: "Harga per CPU, RAM, dan disk — mulai %{from}/bulan per app. 3 app gratis selamanya."
     compare_link: "Lihat perbandingan lengkap →"
     most_popular: "Paling laris"
     cards:
@@ -556,7 +556,6 @@ id:
       no_results: "Tidak ada hasil untuk \"%{query}\""
       dashboard: "Dashboard"
       sign_in: "Masuk"
-      toggle_sidebar: "Buka/tutup sidebar"
       menu: "Menu"
     api:
       title: "Referensi API"

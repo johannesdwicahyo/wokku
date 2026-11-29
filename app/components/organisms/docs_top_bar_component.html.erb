@@ -15,7 +15,7 @@
       <button type="button" data-action="click->dropdown#toggle" aria-controls="docs-sidebar" aria-expanded="false"
               class="lg:hidden flex items-center min-h-9 px-2.5 border border-line-strong bg-transparent text-ink font-mono text-[11px] uppercase tracking-[.12em] cursor-pointer"><span aria-hidden="true" class="mr-1.5">≡</span><%= t("docs.top.menu") %></button>
     <% end %>
-    <div class="relative" data-controller="docs-search" data-docs-search-empty-value="<%= t("docs.top.no_results", query: "%{query}") %>">
+    <div class="relative" data-controller="docs-search" data-docs-search-empty-value="<%= t("docs.top.no_results", query: "%{query}") %>" data-docs-search-lang-value="<%= lang_param %>">
       <button type="button" data-action="docs-search#open" data-docs-search-target="trigger"
               aria-expanded="false" aria-keyshortcuts="Meta+K Control+K /" aria-label="<%= t("docs.top.search") %>"
               class="flex items-center gap-6 min-h-9 px-2.5 border border-line-strong bg-transparent text-muted text-[13px] cursor-pointer hover:text-ink">

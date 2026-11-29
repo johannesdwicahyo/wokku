@@ -17,7 +17,14 @@ module Organisms
         [ :cli, t("docs.top.cli"), "/docs/cli" ]
       ]
       list << [ :changelog, t("docs.top.changelog"), helpers.changelog_path ] if helpers.respond_to?(:changelog_path)
-      list
+      list.map { |key, label, href| [ key, label, lang_param ? "#{href}?lang=#{lang_param}" : href ] }
+    end
+
+    # The page's own ?lang= (supported values only); tabs and search results
+    # carry it so a reader who picked a language stays in it.
+    def lang_param
+      lang = helpers.params[:lang].to_s
+      lang if DocsController::SUPPORTED_LOCALES.include?(lang)
     end
 
     def current?(key) = key == @active
