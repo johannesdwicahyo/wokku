@@ -2,7 +2,7 @@ import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
   static targets = ["input", "results", "trigger", "panel"]
-  static values = { empty: { type: String, default: "No results for \"%{query}\"" } }
+  static values = { empty: { type: String, default: "No results for \"%{query}\"" }, lang: String }
 
   connect() {
     this.index = null
@@ -58,7 +58,8 @@ export default class extends Controller {
     const results = this.index.filter(entry => {
       return entry.title.toLowerCase().includes(query) ||
              entry.headings.some(h => h.toLowerCase().includes(query)) ||
-             entry.excerpt.toLowerCase().includes(query)
+             entry.excerpt.toLowerCase().includes(query) ||
+             (entry.keywords || []).some(k => k.includes(query)) // id synonyms ("aplikasi" → app)
     }).slice(0, 8)
 
     this.selectedIndex = -1
@@ -97,7 +98,8 @@ export default class extends Controller {
 
     results.forEach((r, i) => {
       const a = document.createElement("a")
-      a.href = `/docs/${r.path}`
+      // Opened with ?lang=: results keep it, so an id reader stays in id.
+      a.href = `/docs/${r.path}` + (this.langValue ? `?lang=${encodeURIComponent(this.langValue)}` : "")
       a.className = "docs-search-result" + (i > 0 ? " is-divided" : "")
       const title = document.createElement("div")
       title.className = "docs-search-result__title"

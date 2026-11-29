@@ -47,4 +47,17 @@ RSpec.describe Organisms::DocsTopBarComponent, type: :component do
     render_inline(described_class.new(active: :api, locale: :en))
     expect(page).not_to have_css("[aria-controls='docs-sidebar']")
   end
+
+  it "keeps ?lang= on the section tabs and hands it to search for result links" do
+    with_request_url("/docs/apps/deploy?lang=id") { render_inline(described_class.new(active: :guides, locale: :id)) }
+    expect(page).to have_css("nav a[href='/docs?lang=id']", count: 2)
+    expect(page).to have_css("nav a[href='/docs/api?lang=id']", count: 2)
+    expect(page.find("[data-controller='docs-search']")["data-docs-search-lang-value"]).to eq("id")
+  end
+
+  it "leaves tab links bare without ?lang= and ignores unsupported values" do
+    with_request_url("/docs/apps/deploy?lang=fr") { render_inline(described_class.new(active: :guides, locale: :en)) }
+    expect(page).to have_css("nav a[href='/docs']", count: 2)
+    expect(page.find("[data-controller='docs-search']")["data-docs-search-lang-value"]).to eq("")
+  end
 end

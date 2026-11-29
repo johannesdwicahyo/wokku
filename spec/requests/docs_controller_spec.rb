@@ -43,6 +43,27 @@ RSpec.describe "DocsController", type: :request do
     expect(json.first.key?("excerpt")).to be true
   end
 
+  # The id guides keep English loanwords ("app", "backup"), so an Indonesian
+  # query is matched through each entry's id keywords.
+  it "tags id search entries with Indonesian synonyms of the English terms they use" do
+    get "/docs/search-index.json", params: { lang: "id" }
+    json = JSON.parse(response.body)
+    by_keyword = ->(word) { json.select { |e| e["keywords"].include?(word) }.map { |e| e["path"] } }
+    expect(by_keyword.("aplikasi")).to include("apps/deploy", "apps/lifecycle", "getting-started/first-deploy")
+    expect(by_keyword.("cadangan")).to include("databases/backups")
+    expect(by_keyword.("pemulihan")).to include("databases/backups")
+  end
+
+  it "matches a synonym's term as a whole word, so log does not hit login" do
+    expect(DocsController.id_keywords("Login with the CLI")).not_to include("log")
+    expect(DocsController.id_keywords("App logs")).to include("log", "aplikasi")
+  end
+
+  it "leaves English search entries without id keywords" do
+    get "/docs/search-index.json", params: { lang: "en" }
+    expect(JSON.parse(response.body).map { |e| e["keywords"] }.uniq).to eq([ [] ])
+  end
+
   it "renders syntax-highlighted code blocks" do
     get "/docs/getting-started/first-deploy"
     expect(response).to have_http_status(:success)
