@@ -556,7 +556,6 @@ en:
       no_results: "No results for \"%{query}\""
       dashboard: "Dashboard"
       sign_in: "Sign in"
-      toggle_sidebar: "Toggle sidebar"
       menu: "Menu"
     api:
       title: "API reference"
