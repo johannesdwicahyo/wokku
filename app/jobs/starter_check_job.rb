@@ -14,7 +14,7 @@ class StarterCheckJob < ApplicationJob
 
   POLL = 30.seconds
   BUILD_TIMEOUT = 20.minutes
-  PROBE_TRIES = 4
+  PROBE_TRIES = 10
   STARTER_REPO = %r{github\.com/johannesdwicahyo/wokku-.+-starter}
 
   def self.starter_slugs

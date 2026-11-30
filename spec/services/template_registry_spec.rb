@@ -17,6 +17,11 @@ RSpec.describe TemplateRegistry do
     expect(template[:addons].first["type"]).to eq("postgres")
   end
 
+  # Puma + Sidekiq share one container (Procfile.bundled); 256 MB free tier OOMs.
+  it "sizes rails-sidekiq at basic or above" do
+    expect(registry.find("rails-sidekiq")[:min_tier]).to eq("basic")
+  end
+
   it "returns nil for unknown slug" do
     expect(registry.find("nonexistent")).to be_nil
   end
