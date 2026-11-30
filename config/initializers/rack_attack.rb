@@ -161,6 +161,13 @@ class Rack::Attack
     agent_token_digest(req)
   end
 
+  # Tokens aren't validated here, so random 64-hex bearers would each get
+  # their own 600. Cap the per-IP total (above 2x600 so two hosts sharing an
+  # IP still fit).
+  throttle("agent/ip", limit: 1500, period: 1.minute) do |req|
+    req.ip if agent_token_digest(req)
+  end
+
   # GitHub App install callback: stops brute-forcing installation ids into
   # the 15-minute adoption window (Github::CallbacksController).
   throttle("github_callback/ip", limit: 20, period: 10.minutes) do |req|

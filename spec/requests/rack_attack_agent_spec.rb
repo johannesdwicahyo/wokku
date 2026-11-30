@@ -66,6 +66,22 @@ RSpec.describe "Rack::Attack agent API throttles", type: :request do
     expect(response).to have_http_status(:too_many_requests)
   end
 
+  it "caps fake-bearer floods per IP with agent/ip" do
+    1500.times { agent_get("10.20.0.8", SecureRandom.hex(32)) }
+    agent_get("10.20.0.8", SecureRandom.hex(32))
+    expect(response).to have_http_status(:too_many_requests)
+  end
+
+  it "lets 1200 requests across two tokens from one IP through" do
+    other = SecureRandom.hex(32)
+    600.times do
+      agent_get("10.20.0.9")
+      expect(response).not_to have_http_status(:too_many_requests)
+      agent_get("10.20.0.9", other)
+      expect(response).not_to have_http_status(:too_many_requests)
+    end
+  end
+
   it "never logs the raw token or its full digest" do
     lines = []
     allow(Rails.logger).to receive(:warn).and_wrap_original { |m, msg| lines << msg.to_s; m.call(msg) }
