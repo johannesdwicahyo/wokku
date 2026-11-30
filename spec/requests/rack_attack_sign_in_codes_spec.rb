@@ -15,6 +15,11 @@ RSpec.describe "Email sign-in code throttles", type: :request do
     Wokku.configure { |c| c.email_sign_in = nil }
   end
 
+  # Fixed calendar day: the 10-minute code lifetime must not depend on the wall clock.
+  # The code is minted at noon, after every time the examples travel back to.
+  DAY = Time.utc(2026, 12, 1)
+  def mint_code(email, ip) = travel_to(DAY + 12.hours) { post "/users/sign_in/code", params: { email: email }, env: { "REMOTE_ADDR" => ip } }
+
   def statuses(n, &blk) = Array.new(n) { |i| blk.call(i); response.status }
 
   it "allows 10 code requests per IP per 10 minutes" do
@@ -39,7 +44,7 @@ RSpec.describe "Email sign-in code throttles", type: :request do
   end
 
   it "allows 10 code requests per email per IP per day, without locking the email out for other IPs" do
-    t0 = Time.current.beginning_of_day + 1.hour
+    t0 = DAY + 1.hour
     post_from = ->(ip) { post "/users/sign_in/code", params: { email: "Daily-Req@example.com" }, env: { "REMOTE_ADDR" => ip } }
     s = []
     5.times do |w| # 2 per 11 minutes stays under the 3/10-min per-email limit
@@ -75,15 +80,15 @@ RSpec.describe "Email sign-in code throttles", type: :request do
   end
 
   it "allows 30 verifies per pending email per day" do
-    post "/users/sign_in/code", params: { email: "daily@example.com" }, env: { "REMOTE_ADDR" => "10.35.0.1" }
+    mint_code("daily@example.com", "10.35.0.1")
     s = []
     3.times do |w|
-      travel_to(Time.current.beginning_of_day + 1.hour + (w * 11).minutes) do
+      travel_to(DAY + 1.hour + (w * 11).minutes) do
         s += statuses(10) { |i| post "/users/sign_in/code/verify", params: { code: "000000" }, env: { "REMOTE_ADDR" => "10.35.#{w}.#{i}" } }
       end
     end
     expect(s).not_to include(429)
-    travel_to(Time.current.beginning_of_day + 1.hour + 34.minutes) do
+    travel_to(DAY + 1.hour + 34.minutes) do
       post "/users/sign_in/code/verify", params: { code: "000000" }, env: { "REMOTE_ADDR" => "10.35.9.9" }
     end
     expect(response).to have_http_status(:too_many_requests)
