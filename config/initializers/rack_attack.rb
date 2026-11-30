@@ -139,9 +139,33 @@ class Rack::Attack
     req.ip if wokku_path(req) == "/api/v1/auth/device/token" && req.post?
   end
 
+  # wokkud host-agent calls (/api/v1/agent/*) carrying a bearer shaped like
+  # Server#ingest_token (SecureRandom.hex(32)). One host's heartbeat + op
+  # polling + scan/backup reports exceed 60/min at night, so they skip
+  # api/ip and get a per-token budget instead. The token is NOT validated
+  # here (Api::V1::Agent::BaseController does that); only its SHA-256 is
+  # used as the key, so the raw token never reaches the cache store.
+  def self.agent_token_digest(req)
+    return unless wokku_path(req).start_with?("/api/v1/agent/")
+    token = req.get_header("HTTP_AUTHORIZATION").to_s[/\ABearer ([0-9a-f]{64})\z/, 1]
+    Digest::SHA256.hexdigest(token) if token
+  end
+
   # Generic API catch-all for non-login endpoints.
   throttle("api/ip", limit: 60, period: 1.minute) do |req|
-    req.ip if req.path.start_with?("/api/") && !%w[/api/v1/auth/login /api/v1/auth/apple /api/v1/auth/mobile/token].include?(wokku_path(req))
+    req.ip if req.path.start_with?("/api/") && !%w[/api/v1/auth/login /api/v1/auth/apple /api/v1/auth/mobile/token].include?(wokku_path(req)) && !agent_token_digest(req)
+  end
+
+  # 10x one host's observed peak; bounds a single runaway agent.
+  throttle("agent/token", limit: 600, period: 1.minute) do |req|
+    agent_token_digest(req)
+  end
+
+  # Tokens aren't validated here, so random 64-hex bearers would each get
+  # their own 600. Cap the per-IP total (above 2x600 so two hosts sharing an
+  # IP still fit).
+  throttle("agent/ip", limit: 1500, period: 1.minute) do |req|
+    req.ip if agent_token_digest(req)
   end
 
   # GitHub App install callback: stops brute-forcing installation ids into
