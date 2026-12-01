@@ -178,9 +178,49 @@ RSpec.describe "Github::CallbacksController", type: :request do
       expect(user.github_username).to eq("octocat")
     end
 
-    it "requires the code once OAuth is configured (no 15-minute fallback)" do
+    it "without a code (configuring an existing install) hops through OAuth authorize, saving nothing yet" do
       stub_installation(42)
-      callback(installation_id: "42")
+      callback(installation_id: "42", setup_action: "update")
+      expect(response.location).to start_with("https://github.com/login/oauth/authorize?")
+      query = Rack::Utils.parse_query(URI(response.location).query)
+      expect(query["client_id"]).to eq("cid")
+      expect(query["state"]).to match(/\A\h{32}\z/)
+      expect(user.reload.github_installation_id).to be_nil
+    end
+
+    it "saves the remembered installation when the OAuth hop returns with a code" do
+      stub_installation(42, updated_at: 1.year.ago)
+      stub_user_installations(42)
+      callback(installation_id: "42", setup_action: "update")
+      hop_state = Rack::Utils.parse_query(URI(response.location).query)["state"]
+      get github_callback_path, params: { code: "abc", state: hop_state }
+      expect(flash[:notice]).to eq(I18n.t("dashboard.github.install_connected"))
+      expect(user.reload.github_installation_id).to eq(42)
+    end
+
+    it "refuses the hop's return when the user can't access the remembered installation" do
+      stub_installation(42)
+      stub_user_installations(7)
+      callback(installation_id: "42", setup_action: "update")
+      hop_state = Rack::Utils.parse_query(URI(response.location).query)["state"]
+      get github_callback_path, params: { code: "abc", state: hop_state }
+      expect_refused
+      expect(user.reload.github_installation_id).to be_nil
+    end
+
+    it "refuses a code with no installation id and nothing remembered" do
+      callback(code: "abc")
+      expect_refused
+    end
+
+    it "uses the remembered installation only once" do
+      stub_installation(42)
+      stub_user_installations(42)
+      callback(installation_id: "42", setup_action: "update")
+      hop_state = Rack::Utils.parse_query(URI(response.location).query)["state"]
+      get github_callback_path, params: { code: "abc", state: hop_state }
+      user.update_column(:github_installation_id, nil)
+      callback(code: "abc")
       expect_refused
       expect(user.reload.github_installation_id).to be_nil
     end
