@@ -25,11 +25,23 @@ module Github
       return refuse unless params[:state].present? && expected.present? &&
                            ActiveSupport::SecurityUtils.secure_compare(params[:state].to_s, expected.to_s)
 
-      installation_id = params[:installation_id].to_s
+      # Back from the OAuth hop below: GitHub returns only ?code=&state=.
+      pending = session.delete(:github_pending_installation)
+      installation_id = (params[:installation_id].presence || (pending if params[:code].present?)).to_s
       return refuse unless GithubApp.configured? && installation_id.match?(/\A[1-9]\d{0,18}\z/)
 
       installation_id = installation_id.to_i
       return refuse if User.where(github_installation_id: installation_id).where.not(id: current_user.id).exists?
+
+      # GitHub runs OAuth only on a fresh install. Configuring an app that is
+      # already installed (setup_action=update) comes back without a code, so
+      # get one through the authorize page (instant for a user who already
+      # authorized the App), remembering the id for the return trip.
+      if GithubApp.oauth_configured? && params[:code].blank?
+        session[:github_pending_installation] = installation_id
+        session[:github_install_state] = state = SecureRandom.hex(16)
+        return redirect_to GithubApp.authorize_url(state), allow_other_host: true
+      end
 
       installation = GithubApp.app_client.installation(installation_id)
       verified =

@@ -24,6 +24,11 @@ class GithubApp
       CLIENT_ID.present? && CLIENT_SECRET.present?
     end
 
+    # User authorization for the App; GitHub redirects to its callback URL with ?code=&state=.
+    def authorize_url(state)
+      "https://github.com/login/oauth/authorize?#{{ client_id: CLIENT_ID, state: state }.to_query}"
+    end
+
     # Authenticated as the App itself (JWT), not as an installation.
     def app_client
       Octokit::Client.new(bearer_token: jwt, connection_options: connection_options)
