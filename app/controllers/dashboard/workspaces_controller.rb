@@ -10,6 +10,7 @@ module Dashboard
 
     def index
       @workspaces = current_user.teams.includes(:plan).order(:created_at)
+      @invitations = current_user.team_invitations.pending.includes(:team, :invited_by).order(:created_at)
       # Pre-populate for the inline slide-panel modal so it renders
       # without a round-trip. Standalone /dashboard/workspaces/new still
       # works for direct links.
@@ -21,6 +22,7 @@ module Dashboard
       @workspace = current_user.teams.find(params[:id])
       @members = @workspace.team_memberships.includes(:user).order(:created_at)
       @is_admin = @workspace.team_memberships.exists?(user: current_user, role: :admin)
+      @invitations = @workspace.team_invitations.pending.includes(:user).order(:created_at)
       @plan = @workspace.current_plan
       @seats_used     = @members.size
       @seats_included = @plan.seats_included

@@ -15,17 +15,21 @@ RSpec.describe "API::V1::TeamMembersController", type: :request do
     expect(body.any? { |m| m["email"] == user.email }).to be_truthy
   end
 
-  it "create adds an existing user as team member" do
+  it "create invites an existing user (202) instead of adding them" do
     new_user = User.create!(email: "newmember@example.com", password: "password123456")
     expect {
       post "/api/v1/teams/#{team.id}/members",
-        params: { email: new_user.email, role: "member" },
+        params: { email: "NewMember@example.com", role: "member" },
         headers: headers
-    }.to change { team.team_memberships.count }.by(1)
-    expect(response).to have_http_status(:created)
-    body = JSON.parse(response.body)
-    expect(body["email"]).to eq(new_user.email)
-    expect(body["role"]).to eq("member")
+    }.to have_enqueued_mail(TeamInvitationMailer, :invite)
+    expect(response).to have_http_status(:accepted)
+    invitation = team.team_invitations.sole
+    expect(JSON.parse(response.body)).to eq(
+      "invitation_id" => invitation.id, "email" => new_user.email, "role" => "member",
+      "status" => "pending", "expires_at" => invitation.expires_at.as_json
+    )
+    expect(team.users).not_to include(new_user)
+    expect(Activity.where(action: "team.member_invited").last.metadata).to include("channel" => "api")
   end
 
   it "create returns 404 when user email does not exist" do
@@ -35,11 +39,40 @@ RSpec.describe "API::V1::TeamMembersController", type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
-  it "create returns 422 when membership invalid (duplicate)" do
+  it "create returns 422 for an existing member" do
     post "/api/v1/teams/#{team.id}/members",
       params: { email: user.email, role: "member" },
       headers: headers
     expect(response).to have_http_status(:unprocessable_entity)
+    expect(TeamInvitation.count).to eq(0)
+  end
+
+  it "create returns 422 for an invalid role" do
+    post "/api/v1/teams/#{team.id}/members", params: { email: users(:two).email, role: "owner" }, headers: headers
+    expect(response).to have_http_status(:unprocessable_entity)
+  end
+
+  it "create returns 422 quota_exceeded when pending invitations fill the seats" do
+    cap_seats(2)
+    create(:team_invitation, team: team)
+    post "/api/v1/teams/#{team.id}/members", params: { email: users(:two).email }, headers: headers
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(JSON.parse(response.body)["error_code"]).to eq("quota_exceeded")
+  end
+
+  it "create is refused for a read-only token" do
+    ro = { "Authorization" => "Bearer #{api_v1_token_for(user, scope: 'read')}" }
+    post "/api/v1/teams/#{team.id}/members", params: { email: users(:two).email }, headers: ro
+    expect(response).to have_http_status(:forbidden)
+    expect(TeamInvitation.count).to eq(0)
+  end
+
+  it "create is refused for a non-admin member" do
+    TeamMembership.create!(user: users(:two), team: team, role: :member)
+    other = User.create!(email: "third@example.com", password: "password123456")
+    post "/api/v1/teams/#{team.id}/members", params: { email: other.email },
+      headers: { "Authorization" => "Bearer #{api_v1_token_for(users(:two))}" }
+    expect(response).to have_http_status(:forbidden)
   end
 
   it "destroy removes a team membership" do
