@@ -217,7 +217,8 @@ CREATE TABLE public.app_records (
     volume_disk_gb integer DEFAULT 0 NOT NULL,
     last_request_at timestamp(6) without time zone,
     request_count_seen bigint,
-    relay_flagged_at timestamp(6) without time zone
+    relay_flagged_at timestamp(6) without time zone,
+    github_installation_id bigint
 );
 
 
@@ -2734,6 +2735,13 @@ CREATE INDEX index_app_records_on_created_by_id ON public.app_records USING btre
 
 
 --
+-- Name: index_app_records_on_github_installation_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_app_records_on_github_installation_id ON public.app_records USING btree (github_installation_id);
+
+
+--
 -- Name: index_app_records_on_github_repo_full_name; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3913,7 +3921,7 @@ CREATE UNIQUE INDEX index_users_on_email ON public.users USING btree (email);
 -- Name: index_users_on_github_installation_id; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX index_users_on_github_installation_id ON public.users USING btree (github_installation_id);
+CREATE UNIQUE INDEX index_users_on_github_installation_id ON public.users USING btree (github_installation_id) WHERE (github_installation_id IS NOT NULL);
 
 
 --
@@ -4799,6 +4807,8 @@ ALTER TABLE ONLY public.dyno_allocations
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261201000002'),
+('20261201000001'),
 ('20261128000001'),
 ('20261127000001'),
 ('20261126000001'),

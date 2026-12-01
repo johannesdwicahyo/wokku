@@ -20,7 +20,7 @@ module Organisms
 
     def installed? = @user.github_installation_id.present?
     def checked?(key) = source == key
-    def connect_url = GithubApp.installation_url
+    def connect_url = helpers.github_install_path
     def lazy_url = helpers.dashboard_github_repo_list_path
   end
 end

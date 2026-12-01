@@ -224,7 +224,8 @@ module Api
           github_repo_full_name: repo,
           git_repository_url: "https://github.com/#{repo}.git",
           deploy_branch: branch,
-          github_webhook_secret: app.github_webhook_secret || SecureRandom.hex(20)
+          github_webhook_secret: app.github_webhook_secret || SecureRandom.hex(20),
+          github_installation_id: current_user.github_installation_id
         )
 
         render json: { message: "Connected to #{repo} (#{branch})", app_id: app.id, github_repo: repo, deploy_branch: branch }
@@ -236,7 +237,8 @@ module Api
 
         app.update!(
           github_repo_full_name: nil,
-          github_webhook_secret: nil
+          github_webhook_secret: nil,
+          github_installation_id: nil
         )
 
         render json: { message: "GitHub disconnected" }

@@ -67,7 +67,8 @@ module Dashboard
 
       @app.update!(
         github_repo_full_name: nil,
-        github_webhook_secret: nil
+        github_webhook_secret: nil,
+        github_installation_id: nil
       )
 
       redirect_to dashboard_app_releases_path(@app), notice: "GitHub disconnected"

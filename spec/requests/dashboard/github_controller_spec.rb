@@ -53,6 +53,7 @@ RSpec.describe "Dashboard::Github", type: :request do
       post "/dashboard/apps/#{app_record.id}/github/connect", params: { repo: "owner/repo", branch: "main" }
       expect(response).to redirect_to("/dashboard/apps/#{app_record.id}/releases")
       expect(app_record.reload.github_repo_full_name).to eq("owner/repo")
+      expect(app_record.github_installation_id).to eq(42)
     end
 
     it "refuses a repo owned by another installation" do
@@ -78,10 +79,11 @@ RSpec.describe "Dashboard::Github", type: :request do
 
   it "disconnect clears repo and redirects when authenticated" do
     sign_in user
-    app_record.update!(github_repo_full_name: "owner/repo")
+    app_record.update!(github_repo_full_name: "owner/repo", github_installation_id: 42)
     delete "/dashboard/apps/#{app_record.id}/github/disconnect"
     expect(response).to have_http_status(:redirect)
     expect(app_record.reload.github_repo_full_name).to be_nil
+    expect(app_record.github_installation_id).to be_nil
   end
 
   describe "GET repo_list (New app form)" do

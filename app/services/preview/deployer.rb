@@ -100,7 +100,7 @@ module Preview
         billing_exempt: true,
         deploy_branch: @event.branch,
         git_repository_url: "https://github.com/#{@event.repo_full_name}.git",
-        github_repo_full_name: nil,
+        github_repo_full_name: nil, github_installation_id: nil,
         status: :deploying,
         wokkud_native: true, wokkud_routed: true,
         wokkud_git: true, wokkud_lifecycle: true,

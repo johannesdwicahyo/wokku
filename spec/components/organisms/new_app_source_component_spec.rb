@@ -8,7 +8,7 @@ RSpec.describe Organisms::NewAppSourceComponent, type: :component do
 
   it "offers Connect GitHub plus the public repo URL field without an installation" do
     render_inline(described_class.new(user: plain))
-    expect(page).to have_link("Connect GitHub", href: GithubApp.installation_url)
+    expect(page).to have_link("Connect GitHub", href: "/github/install")
     expect(page).to have_field("app_record[git_repository_url]")
     expect(page).to have_no_css("select[name='github_repo']")
     expect(page).to have_checked_field("source", with: "git", visible: :all)

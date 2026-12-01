@@ -33,6 +33,8 @@ RSpec.describe "API::V1::AppsController (deep)", type: :request do
   context "when the repo is in the caller's installation" do
     before { allow(GithubApp).to receive(:repo_owned_by_installation?).and_return(true) }
 
+    before { user.update!(github_installation_id: 4242) }
+
     it "github_connect stores repo + generates webhook secret" do
       expect(app_record.github_repo_full_name).to be_nil
       post "/api/v1/apps/#{app_record.id}/github_connect",
@@ -44,6 +46,7 @@ RSpec.describe "API::V1::AppsController (deep)", type: :request do
       expect(app_record.deploy_branch).to eq("develop")
       expect(app_record.git_repository_url).to eq("https://github.com/owner/repo.git")
       expect(app_record.github_webhook_secret).to be_present
+      expect(app_record.github_installation_id).to eq(user.github_installation_id)
     end
 
     it "github_connect preserves existing webhook secret across reconnects" do
@@ -64,10 +67,11 @@ RSpec.describe "API::V1::AppsController (deep)", type: :request do
   end
 
   it "github_disconnect clears repo info" do
-    app_record.update!(github_repo_full_name: "owner/repo", github_webhook_secret: "s")
+    app_record.update!(github_repo_full_name: "owner/repo", github_webhook_secret: "s", github_installation_id: 42)
     delete "/api/v1/apps/#{app_record.id}/github_disconnect", headers: headers
     expect(response).to have_http_status(:success)
     expect(app_record.reload.github_repo_full_name).to be_nil
     expect(app_record.github_webhook_secret).to be_nil
+    expect(app_record.github_installation_id).to be_nil
   end
 end

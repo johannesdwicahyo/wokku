@@ -77,6 +77,15 @@ RSpec.describe "Webhooks::GithubController", type: :request do
                                                 build_error: I18n.t("dashboard.github.deploy_skipped"))
     end
 
+    it "skips an app whose recorded installation differs, even if a teammate holds the event id" do
+      deploy_app.update_column(:github_installation_id, 7)
+      payload = { ref: "refs/heads/main",
+                  repository: { full_name: "owner/matching-repo" }, installation: { id: 42 },
+                  head_commit: { id: "abc123", message: "x" } }.to_json
+      expect { signed_post(payload, event: "push") }.not_to have_enqueued_job(GithubDeployJob)
+      expect(deploy_app.releases.sole.description).to eq(I18n.t("dashboard.github.deploy_skipped"))
+    end
+
     it "deploys nothing when the push has no installation" do
       payload = { ref: "refs/heads/main", repository: { full_name: "owner/matching-repo" },
                   head_commit: { id: "abc123", message: "x" } }.to_json
