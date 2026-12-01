@@ -3921,7 +3921,7 @@ CREATE UNIQUE INDEX index_users_on_email ON public.users USING btree (email);
 -- Name: index_users_on_github_installation_id; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX index_users_on_github_installation_id ON public.users USING btree (github_installation_id);
+CREATE UNIQUE INDEX index_users_on_github_installation_id ON public.users USING btree (github_installation_id) WHERE (github_installation_id IS NOT NULL);
 
 
 --
@@ -4807,6 +4807,7 @@ ALTER TABLE ONLY public.dyno_allocations
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261201000002'),
 ('20261201000001'),
 ('20261128000001'),
 ('20261127000001'),

@@ -34,6 +34,7 @@ Rails.application.routes.draw do
   get "/users/sign_up", to: redirect("/users/sign_in")
 
   # GitHub
+  get "/github/install", to: "github/callbacks#install", as: :github_install
   get "/github/callback", to: "github/callbacks#create", as: :github_callback
   post "/webhooks/github", to: "webhooks/github#create"
   post "/webhooks/gitlab", to: "webhooks/gitlab#create"

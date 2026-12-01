@@ -49,7 +49,7 @@
     </div>
   <% else %>
     <p class="text-sm text-ink-soft mb-3"><%= t("new_app.source.connect_hint") %></p>
-    <%= render Atoms::ButtonComponent.new(variant: :secondary, href: connect_url, target: "_top") do %><%= t("new_app.source.connect") %><% end %>
+    <%= render Atoms::ButtonComponent.new(variant: :secondary, href: connect_url, target: "_top", "data-turbo": "false") do %><%= t("new_app.source.connect") %><% end %>
     <div class="mt-4">
       <label for="repo_url" class="<%= LABEL %>"><%= t("new_app.source.repo_url") %></label>
       <input id="repo_url" type="url" name="app_record[git_repository_url]" value="<%= repo_url %>" placeholder="https://github.com/owner/repo" class="<%= FIELD %>">

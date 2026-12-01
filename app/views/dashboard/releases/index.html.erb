@@ -68,7 +68,7 @@
           <% if current_user.github_installation_id %>
             <%= render Atoms::ButtonComponent.new(variant: :outline, size: :sm, href: dashboard_app_github_repos_path(@app)) do %>Connect repository<% end %>
           <% else %>
-            <%= render Atoms::ButtonComponent.new(variant: :outline, size: :sm, href: GithubApp.installation_url) do %>Install GitHub App<% end %>
+            <%= render Atoms::ButtonComponent.new(variant: :outline, size: :sm, href: github_install_path, "data-turbo": "false") do %>Install GitHub App<% end %>
           <% end %>
         <% else %>
           <span class="text-[11.5px] text-dim">GitHub App not configured. Set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY env vars.</span>
