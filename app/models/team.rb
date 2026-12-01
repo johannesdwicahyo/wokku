@@ -3,6 +3,7 @@ class Team < ApplicationRecord
   belongs_to :plan, optional: true # PR A: nullable; PR B flips this to required
   has_many :team_memberships, dependent: :destroy
   has_many :users, through: :team_memberships
+  has_many :team_invitations # rows cascade in the DB
   has_many :servers, dependent: :destroy
   has_many :app_records, dependent: :destroy
   has_many :notifications, dependent: :destroy

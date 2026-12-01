@@ -48,6 +48,7 @@ class Activity < ApplicationRecord
     "github.disconnected" => "disconnected GitHub from",
     "template.deployed" => "deployed template",
     "notification.created" => "created notification rule",
+    "team.member_invited" => "invited team member",
     "team.member_added" => "added team member",
     "team.member_removed" => "removed team member",
     "terminal.start" => "opened a terminal"

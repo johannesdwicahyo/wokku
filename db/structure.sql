@@ -1603,6 +1603,25 @@ CREATE SEQUENCE public.swarm_port_seq
 
 
 --
+-- Name: team_invitations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.team_invitations (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    team_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    invited_by_id uuid NOT NULL,
+    role integer DEFAULT 1 NOT NULL,
+    token character varying NOT NULL,
+    expires_at timestamp(6) without time zone NOT NULL,
+    accepted_at timestamp(6) without time zone,
+    declined_at timestamp(6) without time zone,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
 -- Name: team_memberships; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2435,6 +2454,14 @@ ALTER TABLE ONLY public.storage_backup_runs
 
 ALTER TABLE ONLY public.subscriptions
     ADD CONSTRAINT subscriptions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: team_invitations team_invitations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.team_invitations
+    ADD CONSTRAINT team_invitations_pkey PRIMARY KEY (id);
 
 
 --
@@ -3799,6 +3826,41 @@ CREATE INDEX index_subscriptions_on_user_id ON public.subscriptions USING btree 
 
 
 --
+-- Name: index_team_invitations_on_invited_by_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_team_invitations_on_invited_by_id ON public.team_invitations USING btree (invited_by_id);
+
+
+--
+-- Name: index_team_invitations_on_team_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_team_invitations_on_team_id ON public.team_invitations USING btree (team_id);
+
+
+--
+-- Name: index_team_invitations_on_token; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_team_invitations_on_token ON public.team_invitations USING btree (token);
+
+
+--
+-- Name: index_team_invitations_on_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_team_invitations_on_user_id ON public.team_invitations USING btree (user_id);
+
+
+--
+-- Name: index_team_invitations_one_open_per_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_team_invitations_one_open_per_user ON public.team_invitations USING btree (team_id, user_id) WHERE ((accepted_at IS NULL) AND (declined_at IS NULL));
+
+
+--
 -- Name: index_team_memberships_on_team_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4345,6 +4407,30 @@ ALTER TABLE ONLY public.env_vars
 
 
 --
+-- Name: team_invitations fk_rails_654806c772; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.team_invitations
+    ADD CONSTRAINT fk_rails_654806c772 FOREIGN KEY (invited_by_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: team_invitations fk_rails_a31a422ac4; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.team_invitations
+    ADD CONSTRAINT fk_rails_a31a422ac4 FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: team_invitations fk_rails_a644ec9317; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.team_invitations
+    ADD CONSTRAINT fk_rails_a644ec9317 FOREIGN KEY (team_id) REFERENCES public.teams(id) ON DELETE CASCADE;
+
+
+--
 -- Name: team_memberships fk_rails_5aba9331a7; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4807,6 +4893,7 @@ ALTER TABLE ONLY public.dyno_allocations
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261202000001'),
 ('20261201000002'),
 ('20261201000001'),
 ('20261128000001'),

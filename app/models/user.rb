@@ -226,6 +226,7 @@ class User < ApplicationRecord
   has_many :ssh_public_keys, dependent: :destroy
   has_many :team_memberships, dependent: :destroy
   has_many :teams, through: :team_memberships
+  has_many :team_invitations # rows cascade in the DB
   has_many :app_records, through: :teams
   # Strict-delegate cleanup: User#destroy must take owned teams with it
   # so the NOT NULL owner_id FK doesn't violate.

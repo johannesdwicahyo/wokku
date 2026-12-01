@@ -1,0 +1,7 @@
+<%= t("team_invitation_mailer.invite.intro", inviter: @inviter.email, team: @team.name, role: @invitation.role) %>
+
+<%= t("team_invitation_mailer.invite.body") %>
+
+<%= t("team_invitation_mailer.invite.cta") %>: <%= @url %>
+
+<%= t("team_invitation_mailer.invite.expiry", date: @invitation.expires_at.to_date.iso8601) %> <%= t("team_invitation_mailer.invite.ignore") %>
