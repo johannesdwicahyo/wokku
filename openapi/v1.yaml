@@ -5234,6 +5234,181 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/api/v1/invitations":
+    get:
+      summary: Pending team invitations addressed to the caller
+      operationId: invitations.list
+      tags:
+      - team_members
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: invitations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required:
+                  - id
+                  - team_id
+                  - team_name
+                  - role
+                  - status
+                  - invited_by
+                  - expires_at
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    team_id:
+                      type: string
+                      format: uuid
+                    team_name:
+                      type: string
+                    role:
+                      type: string
+                      example: member
+                    status:
+                      type: string
+                      example: pending
+                    invited_by:
+                      type: string
+                    expires_at:
+                      type: string
+                      format: date-time
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/invitations/{id}/accept":
+    parameters:
+    - name: id
+      in: path
+      schema:
+        type: string
+        format: uuid
+      required: true
+    post:
+      summary: Accept a team invitation (joins the team with the invited role)
+      operationId: invitations.accept
+      tags:
+      - team_members
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - id
+                - team_id
+                - team_name
+                - role
+                - status
+                - invited_by
+                - expires_at
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  team_id:
+                    type: string
+                    format: uuid
+                  team_name:
+                    type: string
+                  role:
+                    type: string
+                    example: member
+                  status:
+                    type: string
+                    example: pending
+                  invited_by:
+                    type: string
+                  expires_at:
+                    type: string
+                    format: date-time
+        '404':
+          description: not an invitation addressed to the caller
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '409':
+          description: invitation_not_pending - already answered, cancelled or expired
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/invitations/{id}/decline":
+    parameters:
+    - name: id
+      in: path
+      schema:
+        type: string
+        format: uuid
+      required: true
+    post:
+      summary: Decline a team invitation
+      operationId: invitations.decline
+      tags:
+      - team_members
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: declined
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - id
+                - team_id
+                - team_name
+                - role
+                - status
+                - invited_by
+                - expires_at
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  team_id:
+                    type: string
+                    format: uuid
+                  team_name:
+                    type: string
+                  role:
+                    type: string
+                    example: member
+                  status:
+                    type: string
+                    example: pending
+                  invited_by:
+                    type: string
+                  expires_at:
+                    type: string
+                    format: date-time
+        '404':
+          description: not an invitation addressed to the caller
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '409':
+          description: invitation_not_pending - already answered, cancelled or expired
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/api/v1/meta":
     get:
       summary: Version and client-compatibility probe
@@ -7638,8 +7813,8 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
     post:
-      summary: Invite an existing user to the team (team admin only); they join
-        once they accept. Re-inviting a pending invitee refreshes the invitation
+      summary: Invite an existing user to the team (team admin only); they join once
+        they accept
       operationId: team_members.create
       tags:
       - team_members
@@ -7648,7 +7823,7 @@ paths:
       parameters: []
       responses:
         '202':
-          description: invitation sent
+          description: invitation sent (or refreshed)
           content:
             application/json:
               schema:
@@ -7681,8 +7856,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         '422':
-          description: already a member, invalid role, or no free seat (quota_exceeded;
-            pending invitations hold a seat)
+          description: already a member
           content:
             application/json:
               schema:
@@ -7798,199 +7972,6 @@ paths:
                     type: string
         '404':
           description: membership of a team the caller does not belong to
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-  "/api/v1/invitations":
-    get:
-      summary: Pending team invitations addressed to the caller
-      operationId: invitations.list
-      tags:
-      - invitations
-      security:
-      - bearer: []
-      responses:
-        '200':
-          description: invitations
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  type: object
-                  required:
-                  - id
-                  - team_id
-                  - team_name
-                  - role
-                  - status
-                  - invited_by
-                  - expires_at
-                  properties:
-                    id:
-                      type: string
-                      format: uuid
-                    team_id:
-                      type: string
-                      format: uuid
-                    team_name:
-                      type: string
-                    role:
-                      type: string
-                      example: member
-                    status:
-                      type: string
-                      example: pending
-                    invited_by:
-                      type: string
-                    expires_at:
-                      type: string
-                      format: date-time
-        '401':
-          description: missing or invalid token
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-  "/api/v1/invitations/{id}/accept":
-    parameters:
-    - name: id
-      in: path
-      schema:
-        type: string
-        format: uuid
-      required: true
-    post:
-      summary: Accept a team invitation addressed to the caller (joins the team with the invited role)
-      operationId: invitations.accept
-      tags:
-      - invitations
-      security:
-      - bearer: []
-      responses:
-        '200':
-          description: accepted
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                - id
-                - team_id
-                - team_name
-                - role
-                - status
-                - invited_by
-                - expires_at
-                properties:
-                  id:
-                    type: string
-                    format: uuid
-                  team_id:
-                    type: string
-                    format: uuid
-                  team_name:
-                    type: string
-                  role:
-                    type: string
-                    example: member
-                  status:
-                    type: string
-                    example: pending
-                  invited_by:
-                    type: string
-                  expires_at:
-                    type: string
-                    format: date-time
-        '403':
-          description: read-only token
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-        '404':
-          description: not an invitation addressed to the caller
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-        '409':
-          description: invitation_not_pending - already answered, cancelled or expired
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-        '422':
-          description: quota_exceeded - the team has no free seat right now
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-  "/api/v1/invitations/{id}/decline":
-    parameters:
-    - name: id
-      in: path
-      schema:
-        type: string
-        format: uuid
-      required: true
-    post:
-      summary: Decline a team invitation addressed to the caller
-      operationId: invitations.decline
-      tags:
-      - invitations
-      security:
-      - bearer: []
-      responses:
-        '200':
-          description: declined
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                - id
-                - team_id
-                - team_name
-                - role
-                - status
-                - invited_by
-                - expires_at
-                properties:
-                  id:
-                    type: string
-                    format: uuid
-                  team_id:
-                    type: string
-                    format: uuid
-                  team_name:
-                    type: string
-                  role:
-                    type: string
-                    example: member
-                  status:
-                    type: string
-                    example: pending
-                  invited_by:
-                    type: string
-                  expires_at:
-                    type: string
-                    format: date-time
-        '403':
-          description: read-only token
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-        '404':
-          description: not an invitation addressed to the caller
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-        '409':
-          description: invitation_not_pending - already answered, cancelled or expired
           content:
             application/json:
               schema:
