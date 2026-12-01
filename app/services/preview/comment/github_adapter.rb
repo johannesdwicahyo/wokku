@@ -21,7 +21,9 @@ module Preview
       private
 
       def github_client
-        installation_id = @parent.team.users.where.not(github_installation_id: nil).pick(:github_installation_id)
+        # Prefer the installation recorded at connect; legacy apps fall back to a teammate's.
+        installation_id = @parent.github_installation_id ||
+                          @parent.team.users.where.not(github_installation_id: nil).pick(:github_installation_id)
         return nil unless installation_id
         GithubApp.new(installation_id).client
       end

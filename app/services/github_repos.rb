@@ -30,7 +30,8 @@ module GithubRepos
       github_repo_full_name: repo,
       git_repository_url: "https://github.com/#{repo}.git",
       deploy_branch: branch,
-      github_webhook_secret: SecureRandom.hex(20)
+      github_webhook_secret: SecureRandom.hex(20),
+      github_installation_id: installation_id
     )
     true
   end

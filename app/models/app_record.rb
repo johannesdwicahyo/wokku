@@ -24,11 +24,15 @@ class AppRecord < ApplicationRecord
     update!(status: deploys.succeeded.exists? ? :crashed : :created)
   end
 
-  # Connect doesn't record which member linked the repo, so a GitHub event is
-  # trusted for this app only if its installation belongs to someone on the
-  # app's team (same rule as Preview::Comment::GithubAdapter).
+  # A GitHub event is trusted for this app only if it comes from the
+  # installation that proved ownership at connect time (github_installation_id).
   def github_installation_linked?(installation_id)
-    installation_id.present? && team.users.exists?(github_installation_id: installation_id)
+    return false if installation_id.blank?
+    return github_installation_id == installation_id.to_i if github_installation_id
+    # Legacy fallback: apps connected before the column existed (until the
+    # wokku:github:backfill_app_installations task fills them) trust any
+    # installation held by a member of the app's team.
+    team.users.exists?(github_installation_id: installation_id)
   end
 
   # What lists show: a never-deployed app whose latest deploy failed is

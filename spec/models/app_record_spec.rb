@@ -200,4 +200,23 @@ RSpec.describe AppRecord do
       expect(app.reload.sleeping_tier?).to be(false)
     end
   end
+
+  describe "#github_installation_linked?" do
+    let(:app) { create(:app_record) }
+    before { create(:team_membership, team: app.team, user: create(:user, github_installation_id: 42)) }
+
+    it "trusts only the recorded installation once set, not a teammate's" do
+      app.update_column(:github_installation_id, 7)
+      expect(app.github_installation_linked?(7)).to be(true)
+      expect(app.github_installation_linked?("7")).to be(true)
+      expect(app.github_installation_linked?(42)).to be(false)
+      expect(app.github_installation_linked?(nil)).to be(false)
+    end
+
+    it "falls back to any teammate's installation for legacy apps (column nil)" do
+      expect(app.github_installation_linked?(42)).to be(true)
+      expect(app.github_installation_linked?(99)).to be(false)
+      expect(app.github_installation_linked?(nil)).to be(false)
+    end
+  end
 end
