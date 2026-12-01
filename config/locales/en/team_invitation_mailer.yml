@@ -1,0 +1,9 @@
+en:
+  team_invitation_mailer:
+    invite:
+      subject: "%{inviter} invited you to %{team} on Wokku"
+      intro: "%{inviter} invited you to join %{team} as %{role}."
+      body: "If you accept, you can see and work on this workspace's apps. Nothing changes until you accept: sign in and answer the invitation on your Workspaces page."
+      cta: "Review the invitation"
+      expiry: "The invitation expires on %{date}."
+      ignore: "If you don't know this person, decline it or just ignore this email."

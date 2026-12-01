@@ -187,6 +187,11 @@ Rails.application.routes.draw do
       member { post :switch }
       resources :members, only: %i[create update destroy],
                           controller: "team_members", as: :team_members
+      delete "invitations/:id", to: "team_members#revoke", as: :team_invitation
+    end
+    # The signed-in invitee answers their own invitations (DELETE = decline).
+    resources :invitations, only: :destroy, controller: "team_invitations", as: :team_invitations do
+      member { post :accept }
     end
   end
 
@@ -364,6 +369,13 @@ Rails.application.routes.draw do
       resources :teams, only: [ :index, :create ] do
         resources :members, only: [ :index, :create, :destroy ], controller: "team_members"
         patch "members/:id", to: "team_members#update"
+      end
+
+      resources :invitations, only: :index do
+        member do
+          post :accept
+          post :decline
+        end
       end
 
       resources :notifications, only: [ :index, :create, :destroy ] do

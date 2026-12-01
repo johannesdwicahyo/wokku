@@ -1,0 +1,9 @@
+id:
+  team_invitation_mailer:
+    invite:
+      subject: "%{inviter} mengundang kamu ke %{team} di Wokku"
+      intro: "%{inviter} mengundang kamu bergabung ke %{team} sebagai %{role}."
+      body: "Kalau kamu terima, kamu bisa melihat dan mengelola aplikasi di workspace ini. Tidak ada yang berubah sampai kamu menerimanya: masuk lalu jawab undangannya di halaman Workspaces kamu."
+      cta: "Lihat undangan"
+      expiry: "Undangan ini berlaku sampai %{date}."
+      ignore: "Kalau kamu tidak kenal orang ini, tolak saja atau abaikan email ini."

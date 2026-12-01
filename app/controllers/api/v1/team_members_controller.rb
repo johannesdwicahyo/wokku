@@ -11,18 +11,21 @@ module Api
         }
       end
 
+      # Sends an invitation; the user joins only once they accept it
+      # (POST /invitations/:id/accept).
       def create
-        user = User.find_by!(email: params[:email])
-        membership = @team.team_memberships.build(user: user, role: params[:role] || :member)
-        authorize membership
+        authorize TeamMembership.new(team: @team)
+        role = (params[:role].presence || "member").to_s
+        return render_api_error(:validation_failed, message: "Invalid role. Use one of: #{TeamInvitation.roles.keys.join(', ')}.") unless TeamInvitation.roles.key?(role)
 
-        if membership.save
-          render json: { id: membership.id, user_id: user.id, email: user.email, role: membership.role }, status: :created
-        else
-          render_api_error(:validation_failed, message: membership.errors.full_messages.to_sentence, details: membership.errors.full_messages)
-        end
-      rescue ActiveRecord::RecordNotFound
-        render_api_error(:not_found, message: "User not found")
+        user = User.find_by("LOWER(email) = ?", params[:email].to_s.strip.downcase)
+        return render_api_error(:not_found, message: "User not found") if user.nil?
+        return render_api_error(:validation_failed, message: "#{user.email} is already a member") if @team.users.exists?(user.id)
+        return render_api_error(:quota_exceeded, message: "No free seats on this team's plan (pending invitations hold a seat)") unless TeamInvitation.seat_available?(@team, user)
+
+        invitation = TeamInvitation.invite!(team: @team, user: user, role: role, by: current_user, channel: "api")
+        render json: { invitation_id: invitation.id, email: user.email, role: invitation.role,
+                       status: invitation.status, expires_at: invitation.expires_at }, status: :accepted
       end
 
       def update

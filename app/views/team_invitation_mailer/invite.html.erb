@@ -1,0 +1,13 @@
+<div class="wk-container">
+  <div class="wk-header">
+    <h1>// team_invitation()</h1>
+    <h2><%= t("team_invitation_mailer.invite.intro", inviter: @inviter.email, team: @team.name, role: @invitation.role) %></h2>
+  </div>
+  <div class="wk-body">
+    <p><%= t("team_invitation_mailer.invite.body") %></p>
+    <hr class="wk-divider">
+    <a href="<%= @url %>" class="wk-cta"><%= t("team_invitation_mailer.invite.cta") %></a>
+    <p style="font-size:11px; color:#888; margin-top:24px;"><%= t("team_invitation_mailer.invite.expiry", date: @invitation.expires_at.to_date.iso8601) %> <%= t("team_invitation_mailer.invite.ignore") %></p>
+  </div>
+  <div class="wk-footer">Wokku</div>
+</div>

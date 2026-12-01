@@ -1,6 +1,7 @@
 module Dashboard
   # Team member management — nested under /dashboard/workspaces/:workspace_id.
-  # Only admins of the target workspace can add/remove/change roles.
+  # Only admins of the target workspace can invite/remove/change roles.
+  # Adding someone sends a TeamInvitation; they join only once they accept.
   class TeamMembersController < BaseController
     before_action :set_workspace
     before_action :authorize_admin!
@@ -9,6 +10,8 @@ module Dashboard
       email = params.dig(:team_membership, :email).to_s.strip.downcase
       role  = params.dig(:team_membership, :role).presence || "member"
 
+      return redirect_with(:alert, "Invalid role.") unless TeamInvitation.roles.key?(role)
+
       target = User.find_by("LOWER(email) = ?", email)
       return redirect_with(:alert, "No user with that email — ask them to sign up first.") if target.nil?
 
@@ -16,12 +19,10 @@ module Dashboard
         return redirect_with(:notice, "#{target.email} is already in this workspace.")
       end
 
-      return redirect_with(:alert, seat_limit_message) unless seats_available_for_add?
+      return redirect_with(:alert, seat_limit_message) unless TeamInvitation.seat_available?(@workspace, target)
 
-      TeamMembership.create!(user: target, team: @workspace, role: role)
-      Activity.log(user: current_user, team: @workspace, action: "team.member_added",
-                   target: target, metadata: { channel: "app", email: target.email, role: role })
-      redirect_with(:notice, "Added #{target.email} as #{role}.")
+      TeamInvitation.invite!(team: @workspace, user: target, role: role, by: current_user, channel: "app")
+      redirect_with(:notice, "Invited #{target.email} as #{role}. They join once they accept.")
     end
 
     def update
@@ -46,6 +47,13 @@ module Dashboard
       redirect_with(:notice, "Removed #{removed_email}.")
     end
 
+    # Admin cancels a pending invitation.
+    def revoke
+      invitation = @workspace.team_invitations.open.find(params[:id])
+      invitation.destroy!
+      redirect_with(:notice, "Cancelled the invitation for #{invitation.user.email}.")
+    end
+
     private
 
     def set_workspace
@@ -58,16 +66,10 @@ module Dashboard
       redirect_to dashboard_workspace_path(@workspace), alert: "Admin-only."
     end
 
-    def seats_available_for_add?
-      # Team plan → INFINITY (overage seats billed, no hard cap); other
-      # plans hard-cap at seats_included. Encoded in the enforcer.
-      @workspace.users.count + 1 <= Wokku.config.plan_enforcer.quota(@workspace, :seats)
-    end
-
     def seat_limit_message
       "Plan includes #{@workspace.current_plan.seats_included} seat" \
       "#{'s' unless @workspace.current_plan.seats_included == 1}. " \
-      "Upgrade to the Team plan to add more members (extra seats billed)."
+      "Pending invitations hold a seat. Upgrade to the Team plan to add more members (extra seats billed)."
     end
 
     def redirect_with(level, message)

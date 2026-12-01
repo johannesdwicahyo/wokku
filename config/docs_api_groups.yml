@@ -21,8 +21,8 @@
   intro: 'An app''s object storage bucket: enable it, change its quota, rotate its keys, or delete it. Send `Authorization: Bearer <token>` with every call (see [API authentication](/docs/api/authentication)). Example: `curl -H "Authorization: Bearer $WOKKU_TOKEN" https://<host>/api/v1/apps/<app>/object_storage`'
 - key: team-billing
   title: { en: "Team and billing", id: "Tim dan tagihan" }
-  tags: [teams, team_members, billing, account]
-  intro: 'Teams and their members, and your own account. Send `Authorization: Bearer <token>` with every call (see [API authentication](/docs/api/authentication)). Example: `curl -H "Authorization: Bearer $WOKKU_TOKEN" https://<host>/api/v1/teams`'
+  tags: [teams, team_members, invitations, billing, account]
+  intro: 'Teams, their members and invitations, and your own account. Send `Authorization: Bearer <token>` with every call (see [API authentication](/docs/api/authentication)). Example: `curl -H "Authorization: Bearer $WOKKU_TOKEN" https://<host>/api/v1/teams`'
 - key: auth
   title: { en: "Auth and tokens", id: "Autentikasi dan token" }
   tags: [auth, auth_tokens, devices, dev_sessions, github, ssh_keys, meta]
