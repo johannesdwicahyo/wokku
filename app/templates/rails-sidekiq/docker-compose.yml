@@ -8,6 +8,7 @@
 # icon_color: CC0000
 # version: 8.1
 # port: 3000
+# min_tier: basic
 # post_deploy: bin/rails db:migrate
 # generate_secrets: SECRET_KEY_BASE
 # shared_engines: postgres
