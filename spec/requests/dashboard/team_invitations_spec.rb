@@ -18,6 +18,12 @@ RSpec.describe "Dashboard::TeamInvitations", type: :request do
                                      accept_dashboard_team_invitation_path(invitation))
   end
 
+  it "shows the invitation card in Indonesian for an Indonesian user" do
+    invitee.update!(locale: "id")
+    get dashboard_workspaces_path
+    expect(response.body).to include("undangan menunggu", "mengundang kamu sebagai viewer", "Terima", "Tolak")
+  end
+
   it "accepting joins the team with the invited role" do
     post accept_dashboard_team_invitation_path(invitation)
     expect(team.team_memberships.find_by(user: invitee).role).to eq("viewer")

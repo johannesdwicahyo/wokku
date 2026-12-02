@@ -15,18 +15,18 @@
 
   <% if @invitations.any? %>
     <div class="bg-paper border border-line rounded-md shadow-brutal overflow-hidden" id="team-invitations">
-      <div class="px-3.5 py-2.5 border-b border-line text-[10px] text-dim uppercase tracking-widest font-mono">// pending invitations</div>
+      <div class="px-3.5 py-2.5 border-b border-line text-[10px] text-dim uppercase tracking-widest font-mono">// <%= t("dashboard.workspaces.invitations.heading") %></div>
       <div class="divide-y divide-line">
         <% @invitations.each do |inv| %>
           <div class="px-3.5 py-3 flex items-center gap-3">
             <span class="w-[22px] h-[22px] border border-line rounded grid place-items-center font-extrabold text-[11px] bg-paper flex-shrink-0"><%= inv.team.name[0].upcase %></span>
             <div class="min-w-0 flex-1">
               <span class="text-sm font-semibold text-ink truncate"><%= inv.team.name %></span>
-              <p class="text-[12px] text-dim mt-0.5"><%= inv.invited_by.email %> invited you as <%= inv.role %> · expires <%= inv.expires_at.to_date.iso8601 %></p>
+              <p class="text-[12px] text-dim mt-0.5"><%= t("dashboard.workspaces.invitations.invited_you", inviter: inv.invited_by.email, role: inv.role, date: inv.expires_at.to_date.iso8601) %></p>
             </div>
-            <%= button_to "Accept", accept_dashboard_team_invitation_path(inv), method: :post,
+            <%= button_to t("dashboard.workspaces.invitations.accept"), accept_dashboard_team_invitation_path(inv), method: :post,
                   class: Atoms::ButtonComponent.new(variant: :primary, size: :sm).classes + " flex-shrink-0" %>
-            <%= button_to "Decline", dashboard_team_invitation_path(inv), method: :delete,
+            <%= button_to t("dashboard.workspaces.invitations.decline"), dashboard_team_invitation_path(inv), method: :delete,
                   class: Atoms::ButtonComponent.new(variant: :outline, size: :sm).classes + " flex-shrink-0" %>
           </div>
         <% end %>

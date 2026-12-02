@@ -309,3 +309,12 @@ id:
       outgoing: "Keluar"
     workspaces:
       title: "Workspace"
+      invitations:
+        heading: "undangan menunggu"
+        invited_you: "%{inviter} mengundang kamu sebagai %{role} · berlaku sampai %{date}"
+        accept: "Terima"
+        decline: "Tolak"
+        joined: "Kamu sudah bergabung ke %{team}."
+        declined: "Undangan ke %{team} kamu tolak."
+        not_pending: "Undangan ini sudah kedaluwarsa atau sudah dijawab."
+        seats_full: "%{team} sedang tidak punya kursi kosong. Minta admin workspace untuk mengosongkan satu kursi atau upgrade paket."
