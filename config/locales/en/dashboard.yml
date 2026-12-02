@@ -309,3 +309,12 @@ en:
       outgoing: "Outgoing"
     workspaces:
       title: "Workspaces"
+      invitations:
+        heading: "pending invitations"
+        invited_you: "%{inviter} invited you as %{role} · expires %{date}"
+        accept: "Accept"
+        decline: "Decline"
+        joined: "You joined %{team}."
+        declined: "Declined the invitation to %{team}."
+        not_pending: "This invitation has expired or was already answered."
+        seats_full: "%{team} has no free seats right now. Ask an admin of the workspace to free a seat or upgrade the plan."

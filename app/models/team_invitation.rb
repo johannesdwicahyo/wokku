@@ -29,8 +29,16 @@ class TeamInvitation < ApplicationRecord
   # Creates the invitation, or refreshes the open one (role, inviter,
   # expiry), and emails the invitee. Callers check membership and seats.
   def self.invite!(team:, user:, role:, by:, channel:)
-    invitation = team.team_invitations.open.find_or_initialize_by(user: user)
-    invitation.update!(role: role, invited_by: by, expires_at: EXPIRY.from_now)
+    attempts = 0
+    begin
+      invitation = team.team_invitations.open.find_or_initialize_by(user: user)
+      invitation.update!(role: role, invited_by: by, expires_at: EXPIRY.from_now)
+    rescue ActiveRecord::RecordNotUnique
+      # Two admins invited the same person at once: the other insert won
+      # the unique open-invitation index, so refresh that row instead.
+      retry if (attempts += 1) == 1
+      raise
+    end
     TeamInvitationMailer.with(invitation: invitation).invite.deliver_later
     Activity.log(user: by, team: team, action: "team.member_invited", target: user,
                  metadata: { channel: channel, email: user.email, role: invitation.role })
@@ -57,23 +65,25 @@ class TeamInvitation < ApplicationRecord
 
   def accept!(channel:)
     with_lock do
-      raise Error.new(:not_pending, "This invitation has expired or was already answered.") unless pending?
+      raise Error.new(:not_pending, I18n.t("dashboard.workspaces.invitations.not_pending")) unless pending?
       unless team.users.exists?(user.id)
         if team.users.count + 1 > Wokku.config.plan_enforcer.quota(team, :seats)
-          raise Error.new(:seats_full, "#{team.name} has no free seats right now. Ask an admin of the workspace to free a seat or upgrade the plan.")
+          raise Error.new(:seats_full, I18n.t("dashboard.workspaces.invitations.seats_full", team: team.name))
         end
         TeamMembership.create!(user: user, team: team, role: role)
       end
       update!(accepted_at: Time.current)
     end
-    Activity.log(user: user, team: team, action: "team.member_added", target: user,
-                 metadata: { channel: channel, email: user.email, role: role })
+    # The admin who invited is the actor (they added the member); the
+    # invitee is the target, and accepting is what completed it.
+    Activity.log(user: invited_by, team: team, action: "team.member_added", target: user,
+                 metadata: { channel: channel, email: user.email, role: role, accepted_by: user.email })
     self
   end
 
   def decline!
     with_lock do
-      raise Error.new(:not_pending, "This invitation has expired or was already answered.") unless pending?
+      raise Error.new(:not_pending, I18n.t("dashboard.workspaces.invitations.not_pending")) unless pending?
       update!(declined_at: Time.current)
     end
     self

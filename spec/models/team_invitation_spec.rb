@@ -31,6 +31,20 @@ RSpec.describe TeamInvitation, type: :model do
       expect(team.team_invitations.count).to eq(1)
     end
 
+    it "refreshes the other admin's row when two invites race on the unique index" do
+      existing = invite
+      calls = 0
+      # First lookup misses (the racing insert is not visible yet), so the
+      # insert hits the unique open-invitation index; the retry finds it.
+      allow(described_class).to receive(:open).and_wrap_original do |m|
+        (calls += 1) == 1 ? m.call.where("1 = 0") : m.call
+      end
+      again = invite(role: "admin")
+      expect(again.id).to eq(existing.id)
+      expect(again.reload.role).to eq("admin")
+      expect(team.team_invitations.count).to eq(1)
+    end
+
     it "starts a new invitation after the old one was declined" do
       invite.decline!
       expect { invite }.to change(described_class, :count).by(1)
@@ -59,7 +73,9 @@ RSpec.describe TeamInvitation, type: :model do
       invitation.accept!(channel: "app")
       expect(team.team_memberships.find_by(user: invitee).role).to eq("viewer")
       expect(invitation.reload.status).to eq("accepted")
-      expect(Activity.where(action: "team.member_added", team: team).last.metadata).to include("role" => "viewer")
+      added = Activity.where(action: "team.member_added", team: team).last
+      expect(added.user).to eq(admin)
+      expect(added.metadata).to include("role" => "viewer", "accepted_by" => invitee.email)
     end
 
     it "re-checks seats at accept time" do

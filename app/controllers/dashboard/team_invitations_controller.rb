@@ -6,14 +6,14 @@ module Dashboard
 
     def accept
       @invitation.accept!(channel: "app")
-      redirect_to dashboard_workspaces_path, notice: "You joined #{@invitation.team.name}."
+      redirect_to dashboard_workspaces_path, notice: t("dashboard.workspaces.invitations.joined", team: @invitation.team.name)
     rescue TeamInvitation::Error => e
       redirect_to dashboard_workspaces_path, alert: e.message
     end
 
     def destroy
       @invitation.decline!
-      redirect_to dashboard_workspaces_path, notice: "Declined the invitation to #{@invitation.team.name}."
+      redirect_to dashboard_workspaces_path, notice: t("dashboard.workspaces.invitations.declined", team: @invitation.team.name)
     rescue TeamInvitation::Error => e
       redirect_to dashboard_workspaces_path, alert: e.message
     end
