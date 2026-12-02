@@ -90,9 +90,12 @@ class DocsController < ApplicationController
     base = DOCS_BASE.join(locale)
     base = DOCS_BASE.join(DEFAULT_LOCALE) unless base.directory?
 
+    extra = extra_docs_base&.join(locale)
+    bases = [ base, (extra if extra&.directory?) ].compact
+
     entries = []
-    Dir.glob(base.join("**/*.md")).each do |file|
-      path = file.sub(base.to_s + "/", "").sub(".md", "")
+    bases.flat_map { |b| Dir.glob(b.join("**/*.md")).map { |f| [ b, f ] } }.each do |b, file|
+      path = file.sub(b.to_s + "/", "").sub(".md", "")
       next if gated?(path)
       raw = File.read(file)
       frontmatter, content = split_frontmatter(raw)
@@ -128,7 +131,8 @@ class DocsController < ApplicationController
     @_sidebar[locale] ||= begin
       file = Wokku::Engine.root.join("docs/sidebar.#{locale}.yml")
       file = Wokku::Engine.root.join("docs/sidebar.#{DEFAULT_LOCALE}.yml") unless file.file?
-      YAML.load_file(file)
+      extra = Wokku.config.docs_extra_root&.then { |root| Pathname(root).join("sidebar.#{locale}.yml") }
+      (YAML.load_file(file) + (extra&.file? ? YAML.load_file(extra) : []))
         .each { |section| section["items"]&.reject! { |item| gated?(item["path"]) } }
         .reject { |section| section.key?("items") && section["items"].empty? }
     end
@@ -155,13 +159,23 @@ class DocsController < ApplicationController
     { html: html, frontmatter: frontmatter }
   end
 
+  # Engine pages first, then the host app's (Wokku.config.docs_extra_root).
+  # Host pages may exist in one language only, so they fall back to any locale.
   def doc_file_for(path, locale)
-    [ locale, DEFAULT_LOCALE ].uniq.each do |loc|
-      candidate = DOCS_BASE.join(loc, "#{path}.md").expand_path
-      next unless candidate.to_s.start_with?(DOCS_BASE.to_s + "/")
-      return candidate if candidate.file?
+    [ [ DOCS_BASE, [ locale, DEFAULT_LOCALE ] ],
+      [ extra_docs_base, [ locale, DEFAULT_LOCALE, *SUPPORTED_LOCALES ] ] ].each do |base, locales|
+      next unless base
+      locales.uniq.each do |loc|
+        candidate = base.join(loc, "#{path}.md").expand_path
+        next unless candidate.to_s.start_with?(base.to_s + "/")
+        return candidate if candidate.file?
+      end
     end
     nil
+  end
+
+  def extra_docs_base
+    Wokku.config.docs_extra_root&.then { |root| Pathname(root).join("content").expand_path }
   end
 
   # Parses an optional YAML frontmatter block delimited by --- at the
