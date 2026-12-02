@@ -72,4 +72,35 @@ RSpec.describe RelaySweepJob do
     described_class.perform_now
     expect(ActionMailer::Base.deliveries.last.body.to_s).to include(app.name)
   end
+
+  describe "GitHub owner shared across accounts" do
+    let(:other) { User.create!(email: "other-#{SecureRandom.hex(4)}@example.com", password: "password123456") }
+    let(:other_team) { Team.create!(name: "Other-#{SecureRandom.hex(4)}", owner: other) }
+
+    def gh_app!(name, repo, team: self.team, creator: user)
+      AppRecord.create!(name: name, server: server, team: team, creator: creator, status: :running,
+                        github_repo_full_name: repo)
+    end
+
+    it "flags, without suspending, an app whose GitHub owner another account also connected" do
+      mine   = gh_app!("shop-#{SecureRandom.hex(3)}", "Acme/shop")
+      theirs = gh_app!("blog-#{SecureRandom.hex(3)}", "acme/blog", team: other_team, creator: other)
+      described_class.perform_now
+      body = ActionMailer::Base.deliveries.last.body.to_s
+      expect(body).to include(mine.name, theirs.name, "GitHub owner acme connected by 2 accounts")
+      expect([ user, other ].map { |u| u.reload.abuse_suspended? }).to all(be(false))
+    end
+
+    it "ignores one account connecting several repos of the same owner" do
+      gh_app!("shop-#{SecureRandom.hex(3)}", "acme/shop")
+      gh_app!("blog-#{SecureRandom.hex(3)}", "acme/blog")
+      expect { described_class.perform_now }.not_to change { ActionMailer::Base.deliveries.size }
+    end
+
+    it "is not a deploy-time reason" do
+      app = gh_app!("shop-#{SecureRandom.hex(3)}", "acme/shop")
+      gh_app!("blog-#{SecureRandom.hex(3)}", "acme/blog", team: other_team, creator: other)
+      expect(described_class.reasons_for(app)).to eq([])
+    end
+  end
 end
