@@ -30,6 +30,9 @@ type CreateParams struct { // "service.create"
 	VolumePath  string  `json:"volume_path"` // host dir, created 0700
 	AdminPass   string  `json:"admin_pass"`  // control-plane-generated
 	Database    string  `json:"database"`    // Task 10: application DB to create on first boot (POSTGRES_DB/MARIADB_DATABASE/MONGO_INITDB_DATABASE); "" = none (redis)
+	// Extensions to CREATE in Database once the engine is up (postgres
+	// flavours, e.g. ["vector"] on the pgvector image). Allowlisted names only.
+	Extensions []string `json:"extensions,omitempty"`
 }
 type AdoptParams struct{}     // "service.adopt" — inspect + return AdoptResult
 type LifecycleParams struct{} // "service.start" | "service.stop" | "service.restart" | "service.destroy" (destroy: params {"force": true} required)
