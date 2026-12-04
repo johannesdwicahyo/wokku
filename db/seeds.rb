@@ -36,6 +36,16 @@ end
   end
 end
 
+# Postgres + pgvector flavour (the picker's "PostgreSQL + pgvector"): basic
+# caps, the pgvector image (same PG major as the stock postgres:16), and the
+# extension wokkud creates at provision.
+ServiceTier.find_or_create_by!(name: "basic-pgvector", service_type: "postgres") do |t|
+  t.monthly_price_cents = 0
+  t.price_cents_per_hour = 0
+  t.spec = { memory_mb: 128, storage_gb: 1, connections: 10, backups: "manual backup", backup_retention: 2,
+             image: "pgvector/pgvector", image_version: "pg16", extensions: %w[vector] }
+end
+
 # Admin: created by the first-boot /setup screen (Uptime-Kuma-style).
 # ADMIN_PASSWORD env is the AUTOMATION path (unattended installs) — when
 # set, seed the admin non-interactively; resolve by ROLE so re-seeding

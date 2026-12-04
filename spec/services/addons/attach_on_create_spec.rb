@@ -33,6 +33,22 @@ RSpec.describe Addons::AttachOnCreate do
     expect(CreateAddonJob).to have_received(:perform_later).with(db.id, app.id)
   end
 
+  it "creates a pgvector item as a postgres row on the basic-pgvector tier" do
+    allow(Wokku.config).to receive(:resource_builder?).and_return(true)
+    allow(Resources::ApplyChange).to receive(:check_new_shape).and_return(double(ok: true))
+    r = run({ kind: "dedicated", engine: "pgvector", tier_name: "performance", shape: small })
+    expect(r.failed).to be_empty
+    db = DatabaseService.find_by!(name: r.attached.first)
+    expect([ db.service_type, db.tier_name ]).to eq(%w[postgres basic-pgvector])
+    expect([ db.cpu.to_f, db.memory_mb ]).to eq([ 0.25, 256 ])
+  end
+
+  it "refuses a shared pgvector item (the shared parent is stock postgres)" do
+    allow(Addons::SharedProvisioner).to receive(:feature_enabled?).and_return(true)
+    r = run({ kind: "shared", engine: "pgvector" })
+    expect(r.failed.size).to eq(1)
+  end
+
   it "fails a dedicated item with an invalid shape and still attaches the rest" do
     allow(Wokku.config).to receive(:resource_builder?).and_return(true)
     db = create(:database_service, server: server, creator: user, status: :running)

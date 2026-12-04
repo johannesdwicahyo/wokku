@@ -316,6 +316,19 @@ RSpec.describe "Dashboard::Databases coverage", type: :request do
       expect(flash[:notice]).to match(/Tier change/)
     end
 
+    it "refuses a tier that runs a different image (pgvector data must stay on pgvector)" do
+      database.update!(tier_name: "basic-pgvector")
+      ServiceTier.find_or_create_by!(name: "basic-pgvector", service_type: "postgres") do |t|
+        t.monthly_price_cents = 0
+        t.spec = { "image" => "pgvector/pgvector", "image_version" => "pg16" }
+      end
+      expect do
+        post "/dashboard/addons/#{database.id}/change_tier", params: { tier_name: "standard" }
+      end.not_to have_enqueued_job(ApplyDatabaseTierJob)
+      expect(database.reload.tier_name).to eq("basic-pgvector")
+      expect(flash[:alert]).to match(/different image/)
+    end
+
     it "refuses to change tier on a shared database" do
       parent = create(:database_service, server: server, service_type: "postgres", creator: user)
       shared = create(:database_service, server: server, service_type: "postgres",

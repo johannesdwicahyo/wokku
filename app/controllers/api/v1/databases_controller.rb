@@ -17,9 +17,11 @@ module Api
 
       def create
         server = Server.lookup!(params[:server_id])
+        # Catalog keys work here too: "pgvector" = postgres on basic-pgvector.
+        service_type, tier_name = Addons::PickerOptions.resolve(params[:service_type], params[:tier_name])
         database = server.database_services.build(
           name: params[:name],
-          service_type: params[:service_type]
+          service_type: service_type
         )
         authorize database
 
@@ -29,8 +31,8 @@ module Api
         provisioner = DatabaseProvisioner.new(
           app: nil,
           server: server,
-          service_type: params[:service_type],
-          tier: params[:tier_name],
+          service_type: service_type,
+          tier: tier_name,
           name: params[:name],
           creator: current_user
         )

@@ -50,6 +50,20 @@ RSpec.describe "API::V1::DatabasesController", type: :request do
       .with(service: db, kind: "service.create", params: hash_including(service_type: "postgres"))
   end
 
+  it "create accepts the catalog key pgvector as postgres on the basic-pgvector tier" do
+    ServiceTier.find_or_create_by!(name: "basic-pgvector", service_type: "postgres") do |t|
+        t.monthly_price_cents = 0
+        t.spec = { "memory_mb" => 128, "connections" => 10, "image" => "pgvector/pgvector", "image_version" => "pg16", "extensions" => %w[vector] }
+      end
+    allow(Services::Ops).to receive(:issue_and_wait!)
+    post "/api/v1/databases", params: { server_id: server.id, name: "vec-pg", service_type: "pgvector" }, headers: headers
+    expect(response).to have_http_status(:created)
+    db = server.database_services.find_by!(name: "vec-pg")
+    expect([ db.service_type, db.tier_name ]).to eq(%w[postgres basic-pgvector])
+    expect(Services::Ops).to have_received(:issue_and_wait!)
+      .with(service: db, kind: "service.create", params: hash_including(extensions: %w[vector]))
+  end
+
   it "create carries the tier caps inside the service.create op — no ApplyDatabaseTierJob" do
     allow(Services::Ops).to receive(:issue_and_wait!)
     expect {

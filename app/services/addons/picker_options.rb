@@ -26,7 +26,12 @@ module Addons
       { key: "redis",         label: "Redis",        modes: %w[shared dedicated] },
       { key: "mariadb",       label: "MariaDB",      modes: %w[shared dedicated] },
       { key: "mysql",         label: "MySQL",        modes: %w[dedicated] },
-      { key: "mongodb",       label: "MongoDB",      modes: %w[dedicated] }
+      { key: "mongodb",       label: "MongoDB",      modes: %w[dedicated] },
+      # A flavour, not an engine: a dedicated postgres on the basic-pgvector
+      # tier (its spec pins the pgvector image + extensions ["vector"], which
+      # service.create runs). Dedicated-only — the shared parent is stock.
+      { key: "pgvector",      label: "PostgreSQL + pgvector", modes: %w[dedicated],
+        service_type: "postgres", tier_name: "basic-pgvector" }
       # elasticsearch pulled 2026-07-15: dokku-elasticsearch has no
       # export/import, so an ES service would be unbackable (needs ES
       # snapshot-API work). Re-add on real demand.
@@ -34,6 +39,13 @@ module Addons
 
     # Copy lives in config/locales/*/addons.yml (addons.picker.*).
     SHORTCUT_KEYS = Resources::Shape::DB_SHORTCUTS.keys.freeze
+
+    # Picker key -> [service_type, tier_name] for a dedicated create. Plain
+    # engines pass through with the caller's tier; a flavour forces its own.
+    def self.resolve(key, tier_name = nil)
+      flavour = ENGINES.find { |e| e[:key] == key.to_s && e[:service_type] }
+      flavour ? [ flavour[:service_type], flavour[:tier_name] ] : [ key.to_s, tier_name ]
+    end
 
     def self.for_user(user)
       new(user).call
@@ -43,12 +55,13 @@ module Addons
     # size shortcuts. Built from for_user.
     def self.catalog(user)
       for_user(user).map do |key, engine|
+        type = resolve(key).first
         {
           key: key, label: engine[:label],
           modes: engine[:modes].map do |m|
             m.slice(:mode, :available, :unavailable_reason).merge(
-              env_vars: env_vars(key, m[:mode]),
-              shortcuts: m[:mode] == "dedicated" ? shortcuts(key) : []
+              env_vars: env_vars(type, m[:mode]),
+              shortcuts: m[:mode] == "dedicated" ? shortcuts(type) : []
             )
           end
         }
@@ -84,12 +97,14 @@ module Addons
     # JS can render disabled cards with the reason inline.
     def call
       ENGINES.each_with_object({}) do |engine, h|
+        # A flavour whose tier isn't seeded would silently provision stock.
+        next if engine[:tier_name] && !ServiceTier.exists?(service_type: engine[:service_type], name: engine[:tier_name])
         h[engine[:key]] = {
           label: engine[:label],
           # Dedicated-only where the install runs no shared engines (the
           # open-source edition): shared isn't offered at all.
           modes: engine[:modes].select { |m| m != "shared" || Addons::SharedProvisioner.feature_enabled? }
-                               .map { |m| mode_entry(engine[:key], m) }
+                               .map { |m| mode_entry(engine[:service_type] || engine[:key], m) }
         }
       end
     end
