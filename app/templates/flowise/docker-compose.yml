@@ -5,6 +5,7 @@
 # tags: ai, llm, chatbot, node
 # icon: ai
 # port: 3000
+# min_tier: standard
 
 services:
   flowise:
