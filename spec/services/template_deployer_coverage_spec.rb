@@ -421,7 +421,8 @@ RSpec.describe TemplateDeployer, "branch coverage" do
         path = File.join(root, "sample.git")
         system("git", "init", "--bare", "--initial-branch=main", "--quiet", path, exception: true)
         empty_tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
-        sha = `git -C #{path} commit-tree #{empty_tree} -m init`.strip
+        # Inline identity: CI runners have no git user configured, and commit-tree needs one.
+        sha = `git -C #{path} -c user.name=spec -c user.email=spec@example.com commit-tree #{empty_tree} -m init`.strip
         system("git", "-C", path, "update-ref", "refs/heads/main", sha, exception: true)
 
         repo = instance_double(Git::BareRepo, path: path)
