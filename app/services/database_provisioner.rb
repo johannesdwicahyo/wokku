@@ -360,7 +360,10 @@ class DatabaseProvisioner
         # dedicated_db_name is the one source of truth backup/restore/the DSN
         # all use. Redis has no database concept — send "" so wokkud adds no
         # DB-creation env.
-        database: @service_type == "redis" ? "" : db.dedicated_db_name
+        database: @service_type == "redis" ? "" : db.dedicated_db_name,
+        # Flavour tiers (basic-pgvector: ["vector"]) — wokkud runs CREATE
+        # EXTENSION in `database` after boot, from its own allowlist.
+        **({ extensions: spec["extensions"] } if spec["extensions"].present?)
       }
     )
     dsn = compose_dsn(db, admin_pass)

@@ -52,6 +52,27 @@ RSpec.describe DatabaseProvisioner do
           # no dokku network attach step remains.
         end
 
+        it "sends the flavour tier's image and extensions so wokkud creates `vector` at provision" do
+          ServiceTier.find_or_create_by!(name: "basic-pgvector", service_type: "postgres") do |t|
+            t.monthly_price_cents = 0
+            t.spec = { "memory_mb" => 128, "connections" => 10, "image" => "pgvector/pgvector", "image_version" => "pg16", "extensions" => %w[vector] }
+          end
+          allow(Services::Ops).to receive(:issue_and_wait!).and_return(build_stubbed(:service_op, status: :succeeded))
+          db = described_class.new(app: app, service_type: "postgres", tier: "basic-pgvector", name: "vec-pg").call
+          expect(Services::Ops).to have_received(:issue_and_wait!).with(
+            service: db, kind: "service.create",
+            params: hash_including(image: "pgvector/pgvector:pg16", extensions: %w[vector], database: "vec_pg")
+          )
+          expect(described_class.ensure_params_for(db)[:image]).to eq("pgvector/pgvector:pg16")
+        end
+
+        it "sends no extensions for stock postgres" do
+          allow(Services::Ops).to receive(:issue_and_wait!).and_return(build_stubbed(:service_op, status: :succeeded))
+          described_class.new(app: app, service_type: "postgres", tier: "mini").call
+          expect(Services::Ops).to have_received(:issue_and_wait!)
+            .with(hash_including(params: hash_excluding(:extensions)))
+        end
+
         it "leaves an existing DATABASE_URL alone (a shared tenant or another DB owns it)" do
           allow(Services::Ops).to receive(:issue_and_wait!).and_return(build_stubbed(:service_op, status: :succeeded))
           Apps::EnvWriter.set(app, { "DATABASE_URL" => "postgres://existing/db" }) # explicit, not the fixture's

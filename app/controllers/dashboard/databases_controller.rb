@@ -171,6 +171,11 @@ module Dashboard
       end
 
       tier = ServiceTier.find_by!(service_type: @database.service_type, name: params[:tier_name])
+      # The image is the flavour (pgvector): a tier swap would leave the next
+      # ensure recreate booting this data on a different image.
+      if tier.spec.to_h["image"] != @database.service_tier&.spec.to_h["image"]
+        return redirect_to dashboard_addon_path(@database), alert: "That tier runs a different image — create a new database and restore a backup into it instead."
+      end
       @database.update!(tier_name: tier.name)
       ApplyDatabaseTierJob.perform_later(@database.id)
       track("database.tier_changed", target: @database, metadata: { tier: tier.name })

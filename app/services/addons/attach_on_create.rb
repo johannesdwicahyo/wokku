@@ -90,7 +90,8 @@ module Addons
 
     def attach_dedicated(item)
       server = @app.server
-      attrs = { service_type: item[:engine].to_s, name: item[:name], tier_name: item[:tier_name].presence || "basic",
+      service_type, tier_name = Addons::PickerOptions.resolve(item[:engine], item[:tier_name])
+      attrs = { service_type: service_type, name: item[:name], tier_name: tier_name.presence || "basic",
                 server: server, status: :creating, creator: @user }.compact
 
       # Per-resource billing (spec 2026-09-24 §5.3): same enforcer + capacity

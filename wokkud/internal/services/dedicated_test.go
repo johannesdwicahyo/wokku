@@ -1000,3 +1000,59 @@ func TestMysqlFamilyLimitsWaitForTCPBeforeWriting(t *testing.T) {
 		}
 	}
 }
+
+// --- service.create extensions (backlog 1.15: pgvector flavour) ---
+
+func TestServiceCreateCreatesAllowlistedExtensionInAppDB(t *testing.T) {
+	f := &fakeDocker{}
+	p := CreateParams{ServiceType: "postgres", Image: "pgvector/pgvector:pg16", Database: "my_db", Extensions: []string{"vector"}}
+	if err := serviceCreate(context.Background(), f, "dokku.postgres.my-db", p); err != nil {
+		t.Fatal(err)
+	}
+	want := "Exec(dokku.postgres.my-db,[psql -U postgres -d my_db -v ON_ERROR_STOP=1 -c CREATE EXTENSION IF NOT EXISTS vector;])"
+	if got := f.calls[len(f.calls)-1]; got != want {
+		t.Fatalf("last call: want %q, got %q", want, got)
+	}
+}
+
+func TestServiceCreateExtensionRetriesUntilEngineUp(t *testing.T) {
+	restore := setConnsRetryInterval
+	setConnsRetryInterval = 0
+	defer func() { setConnsRetryInterval = restore }()
+	f := &fakeDocker{execErr: []error{errors.New("the database system is starting up"), nil}}
+	p := CreateParams{ServiceType: "postgres", Image: "pgvector/pgvector:pg16", Database: "d", Extensions: []string{"vector"}}
+	if err := serviceCreate(context.Background(), f, "dokku.postgres.d", p); err != nil {
+		t.Fatal(err)
+	}
+	if f.execI != 2 {
+		t.Fatalf("want 2 exec attempts, got %d", f.execI)
+	}
+}
+
+func TestServiceCreateRefusesUnlistedExtensionBeforeAnyDockerCall(t *testing.T) {
+	for _, p := range []CreateParams{
+		{ServiceType: "postgres", Extensions: []string{"vector; DROP DATABASE x"}},
+		{ServiceType: "postgres", Extensions: []string{"plpython3u"}},
+		{ServiceType: "mariadb", Extensions: []string{"vector"}},
+	} {
+		f := &fakeDocker{}
+		if err := serviceCreate(context.Background(), f, "dokku.x.y", p); err == nil {
+			t.Errorf("%+v: want error", p)
+		}
+		if len(f.calls) != 0 {
+			t.Errorf("%+v: want no docker calls, got %v", p, f.calls)
+		}
+	}
+}
+
+func TestServiceCreateNoExtensionsRunsNoExtensionSQL(t *testing.T) {
+	f := &fakeDocker{}
+	if err := serviceCreate(context.Background(), f, "dokku.postgres.d", CreateParams{ServiceType: "postgres", Image: "postgres:16"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range f.calls {
+		if strings.Contains(c, "EXTENSION") {
+			t.Fatalf("unexpected extension exec: %s", c)
+		}
+	}
+}

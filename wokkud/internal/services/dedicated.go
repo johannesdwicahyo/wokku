@@ -180,10 +180,53 @@ func dedicatedAliases(containerName string) []string {
 	return aliases
 }
 
+// allowedExtensions: the only names service.create will CREATE EXTENSION.
+// The name lands in SQL text (identifiers can't be bound), so it must come
+// from this fixed list, never from the op as-is. New flavour = one entry.
+var allowedExtensions = map[string]bool{"vector": true}
+
+func checkExtensions(serviceType string, exts []string) error {
+	if len(exts) > 0 && serviceType != "postgres" {
+		return fmt.Errorf("extensions are postgres-only, got service_type %q", serviceType)
+	}
+	for _, e := range exts {
+		if !allowedExtensions[e] {
+			return fmt.Errorf("extension %q is not allowed", e)
+		}
+	}
+	return nil
+}
+
+// createExtensions runs CREATE EXTENSION IF NOT EXISTS for each (allowlisted)
+// name in the application database. Retried like set_limits: the engine may
+// still be restarting after the max_connections ALTER.
+func createExtensions(ctx context.Context, d dockerAPI, containerName, database string, exts []string) error {
+	if database == "" {
+		database = "postgres"
+	}
+	for _, e := range exts {
+		cmd := []string{"psql", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1", "-c", "CREATE EXTENSION IF NOT EXISTS " + e + ";"}
+		var err error
+		for attempt := 0; attempt <= setConnsRetryAttempts; attempt++ {
+			if _, err = d.Exec(ctx, containerName, "", cmd...); err == nil {
+				break
+			}
+			time.Sleep(setConnsRetryInterval)
+		}
+		if err != nil {
+			return fmt.Errorf("create extension %s: %w", e, err)
+		}
+	}
+	return nil
+}
+
 func serviceCreate(ctx context.Context, d dockerAPI, containerName string, p CreateParams) error {
 	spec, ok := dedicatedEngines[p.ServiceType]
 	if !ok {
 		return fmt.Errorf("unsupported service_type: %q", p.ServiceType)
+	}
+	if err := checkExtensions(p.ServiceType, p.Extensions); err != nil {
+		return err
 	}
 
 	if err := d.ImageEnsure(ctx, p.Image); err != nil {
@@ -230,7 +273,10 @@ func serviceCreate(ctx context.Context, d dockerAPI, containerName string, p Cre
 		return fmt.Errorf("container start: %w", err)
 	}
 
-	return serviceSetLimits(ctx, d, containerName, p.ServiceType, p.MemoryMB, p.MaxConns, p.CPU)
+	if err := serviceSetLimits(ctx, d, containerName, p.ServiceType, p.MemoryMB, p.MaxConns, p.CPU); err != nil {
+		return err
+	}
+	return createExtensions(ctx, d, containerName, p.Database, p.Extensions)
 }
 
 // serviceSetLimits mirrors database_resources.rb:27-50 exactly: docker

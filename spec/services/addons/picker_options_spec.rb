@@ -164,4 +164,38 @@ RSpec.describe Addons::PickerOptions do
       end
     end
   end
+
+  describe "pgvector flavour" do
+    def seed_tier
+      ServiceTier.find_or_create_by!(name: "basic-pgvector", service_type: "postgres") do |t|
+        t.monthly_price_cents = 0
+        t.spec = { "memory_mb" => 128, "connections" => 10, "image" => "pgvector/pgvector", "image_version" => "pg16", "extensions" => %w[vector] }
+      end
+    end
+
+    it "is hidden until the basic-pgvector tier exists (would silently provision stock postgres)" do
+      expect(described_class.for_user(free_user).keys).not_to include("pgvector")
+    end
+
+    it "lists a dedicated-only PostgreSQL + pgvector entry with postgres' env vars and sizes" do
+      seed_tier
+      allow(Wokku.config).to receive(:resource_builder?).and_return(true)
+      entry = described_class.for_user(free_user)["pgvector"]
+      expect(entry[:label]).to eq("PostgreSQL + pgvector")
+      expect(entry[:modes].map { |m| m[:mode] }).to eq(%w[dedicated])
+      expect(entry[:modes].first[:available]).to be(true)
+
+      cat = described_class.catalog(free_user)
+      pgv = cat.find { |e| e[:key] == "pgvector" }[:modes].first
+      pg = cat.find { |e| e[:key] == "postgres" }[:modes].find { |m| m[:mode] == "dedicated" }
+      expect(pgv[:env_vars]).to eq(pg[:env_vars])
+      expect(pgv[:shortcuts]).to eq(pg[:shortcuts])
+    end
+
+    it "resolves the picker key to postgres on the flavour tier; plain engines pass through" do
+      expect(described_class.resolve("pgvector", "standard")).to eq([ "postgres", "basic-pgvector" ])
+      expect(described_class.resolve("postgres", "standard")).to eq([ "postgres", "standard" ])
+      expect(described_class.resolve(nil)).to eq([ "", nil ])
+    end
+  end
 end
