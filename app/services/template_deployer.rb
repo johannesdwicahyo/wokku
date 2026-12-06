@@ -177,6 +177,13 @@ class TemplateDeployer
       end
     end
 
+    if template[:postgresql_url].present?
+      step("Setting #{template[:postgresql_url].join(', ')} from DATABASE_URL (postgresql://)...") do
+        url = app.runtime_env["DATABASE_URL"].to_s.strip.sub(%r{\Apostgres://}, "postgresql://")
+        Apps::EnvWriter.set(app, template[:postgresql_url].index_with { url }) if url.present?
+      end
+    end
+
     if image_template
       # `::` is load-bearing: TemplateDeployer resolves bare `Lifecycle` to
       # Apps::Lifecycle on some call paths — the namespace trap that has now

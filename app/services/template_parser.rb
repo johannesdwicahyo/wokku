@@ -99,6 +99,9 @@ class TemplateParser
       # want a renamed URL (e.g. Hasura wants HASURA_GRAPHQL_DATABASE_URL,
       # but Dokku sets DATABASE_URL).
       alias_env:           parse_alias_env(metadata["alias_env"]),
+      # Keys set to DATABASE_URL with the postgresql:// scheme, for SQLAlchemy
+      # apps (Langflow) that reject the postgres:// the provisioner writes.
+      postgresql_url:      metadata["postgresql_url"].to_s.split(",").map(&:strip).reject(&:blank?),
       # Comma-separated list of in-container paths that need persistent
       # storage. Each path becomes a `dokku storage:mount` against a
       # host directory under /var/lib/dokku/data/storage/<app>/<basename>.

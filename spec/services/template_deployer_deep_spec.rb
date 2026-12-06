@@ -320,6 +320,21 @@ RSpec.describe TemplateDeployer, "deep orchestration" do
     expect(env["HASURA_GRAPHQL_DATABASE_URL"]).to eq("postgres://u:p@host:5432/db")
   end
 
+  it "postgresql_url copies DATABASE_URL with the postgresql:// scheme (SQLAlchemy rejects postgres://)" do
+    template = { repo: "https://github.com/x/y", postgresql_url: %w[LANGFLOW_DATABASE_URL] }
+    seed_env("pgurlapp", "DATABASE_URL" => "postgres://u:p@host:5432/db")
+    described_class.new(template: template, app_name: "pgurlapp", server: server, user: user).deploy!
+
+    env = AppRecord.find_by!(name: "pgurlapp").env_vars.pluck(:key, :value).to_h
+    expect(env["LANGFLOW_DATABASE_URL"]).to eq("postgresql://u:p@host:5432/db")
+    expect(env["DATABASE_URL"]).to eq("postgres://u:p@host:5432/db")
+  end
+
+  it "parses the postgresql_url header" do
+    yaml = "# name: X\n# postgresql_url: A_URL, B_URL\nservices:\n  web:\n    image: x:1\n"
+    expect(TemplateParser.parse(yaml, slug: "x")[:postgresql_url]).to eq(%w[A_URL B_URL])
+  end
+
   it "set_url populates each key with https://<app>.wokku.cloud" do
     template = { repo: "https://github.com/x/y", set_url: %w[url BASE_URL] }
 
