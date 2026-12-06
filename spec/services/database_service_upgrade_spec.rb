@@ -48,10 +48,14 @@ RSpec.describe DatabaseServiceUpgrade do
       expect(dedicated.upgrade_source_id).to eq(shared.id)
     end
 
-    it "raises NoSharedTenant when the app has no shared Pg" do
+    it "fresh-creates when the app has no shared Pg (apps:create --dedicated-db postgres)" do
       shared.destroy
-      expect { described_class.call(app: app, user: user) }
-        .to raise_error(UpgradeError::NoSharedTenant)
+      dedicated = nil
+      expect { dedicated = described_class.call(app: app, user: user) }
+        .to have_enqueued_job(CreateDedicatedDatabaseJob)
+      expect(dedicated.upgrade_source_id).to be_nil
+      # The fresh-create job finds its app through this link.
+      expect(AppDatabase.where(app_record: app, database_service: dedicated)).to exist
     end
 
     it "raises PlanNoSlots on the Free plan" do
@@ -119,10 +123,17 @@ RSpec.describe DatabaseServiceUpgrade do
         .to raise_error(UpgradeError::NoFreeSlots)
     end
 
-    it "raises NoSharedTenant when the app has no shared Redis" do
+    it "fresh-creates when the app has no shared Redis" do
       shared_redis.destroy
-      expect { described_class.call(app: app, user: user, engine: "redis") }
-        .to raise_error(UpgradeError::NoSharedTenant)
+      dedicated = nil
+      expect { dedicated = described_class.call(app: app, user: user, engine: "redis") }
+        .to have_enqueued_job(CreateDedicatedDatabaseJob)
+      expect(AppDatabase.where(app_record: app, database_service: dedicated)).to exist
+    end
+
+    it "does not link the app up front when migrating a shared tenant (cutover relinks)" do
+      dedicated = described_class.call(app: app, user: user, engine: "redis")
+      expect(AppDatabase.where(database_service: dedicated)).not_to exist
     end
   end
 

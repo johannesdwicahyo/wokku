@@ -66,23 +66,60 @@ RSpec.describe CreateDedicatedDatabaseJob, type: :job do
       expect(activity.metadata["engine"]).to eq("mongodb")
     end
 
-    it "supports the mysql and mariadb engine configs" do
-      expect(described_class::ENGINE_CONFIG.fetch("mysql"))
-        .to eq(alias_name: "DATABASE", env: "DATABASE_URL")
-      expect(described_class::ENGINE_CONFIG.fetch("mariadb"))
-        .to eq(alias_name: "DATABASE", env: "DATABASE_URL")
+    it "builds the DSN on the engine's real database name (mongo needs authSource=admin)" do
+      described_class.new.perform(dedicated.id)
+      expect(dedicated.reload.dsn).to end_with("/#{dedicated.dedicated_db_name}?authSource=admin")
+    end
+  end
+
+  describe "postgres and redis (fresh-create when the app has no shared tenant)" do
+    def fresh(engine)
+      create(:database_service, server: server, service_type: engine, name: "#{app.name}-#{engine}-dedicated",
+             tier_name: "basic", shared: false, status: :upgrading_provisioning, creator: user)
+        .tap { |db| AppDatabase.create!(app_record: app, database_service: db, alias_name: engine.upcase) }
+    end
+
+    before do
+      allow(Services::Ops).to receive(:issue_and_wait!).and_return(build_stubbed(:service_op, status: :succeeded))
+    end
+
+    it "creates postgres with its application database and points DATABASE_URL at it" do
+      pg = fresh("postgres")
+      described_class.new.perform(pg.id)
+
+      expect(Services::Ops).to have_received(:issue_and_wait!)
+        .with(service: pg, kind: "service.create", params: hash_including(image: "postgres:16", database: pg.dedicated_db_name))
+      env = app.reload.runtime_env
+      expect(env["DATABASE_URL"]).to eq(pg.reload.dsn)
+      expect(env["POSTGRES_URL"]).to eq(pg.dsn)
+      expect(pg.dsn).to start_with("postgres://postgres:").and end_with("/#{pg.dedicated_db_name}")
+      expect(pg.status).to eq("running")
+    end
+
+    it "creates redis and points REDIS_URL at it" do
+      rd = fresh("redis")
+      described_class.new.perform(rd.id)
+      expect(app.reload.runtime_env["REDIS_URL"]).to eq(rd.reload.dsn)
+      expect(rd.dsn).to start_with("redis://:")
+    end
+
+    it "unsets the env it wrote when a later step fails" do
+      pg = fresh("postgres")
+      allow(Sentry).to receive(:capture_exception)
+      allow(Apps::Restarter).to receive(:restart).and_raise(Lifecycle::Ops::Timeout, "converge boom")
+
+      expect { described_class.new.perform(pg.id) }.to raise_error(Lifecycle::Ops::Timeout)
+      expect(app.reload.env_vars.pluck(:key)).not_to include("DATABASE_URL", "POSTGRES_URL")
+      expect(DatabaseService.exists?(pg.id)).to be(false)
     end
   end
 
   describe "guard: unsupported engine" do
-    it "raises KeyError for an engine not in ENGINE_CONFIG" do
-      pg = create(
-        :database_service, server: server, service_type: "postgres",
-        name: "#{app.name}-pg-dedicated", status: :upgrading_provisioning, creator: user
-      )
-      AppDatabase.create!(app_record: app, database_service: pg, alias_name: "DATABASE")
-
-      expect { described_class.new.perform(pg.id) }.to raise_error(KeyError)
+    it "raises KeyError for an engine with no primary env key" do
+      mc = create(:database_service, server: server, service_type: "memcached",
+                  name: "#{app.name}-mc", status: :upgrading_provisioning, creator: user)
+      AppDatabase.create!(app_record: app, database_service: mc, alias_name: "MEMCACHED")
+      expect { described_class.new.perform(mc.id) }.to raise_error(KeyError)
     end
   end
 

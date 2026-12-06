@@ -168,6 +168,24 @@ RSpec.describe "API::V1::AppsController", type: :request do
       expect(AppRecord.find_by(name: "boxtest").box_size).to eq("sleeping")
     end
 
+    it "accepts the tier names ps:sizes lists (standard → medium)" do
+      allow_any_instance_of(PlanEnforceable).to receive(:enforce_plan_quota!)
+      post api_v1_apps_path,
+           params: { name: "tiername", server_id: server.id, box_size: "standard" },
+           headers: headers
+      expect(response).to have_http_status(:created)
+      expect(AppRecord.find_by(name: "tiername").box_size).to eq("medium")
+    end
+
+    it "names the valid box sizes when given an unknown one" do
+      allow_any_instance_of(PlanEnforceable).to receive(:enforce_plan_quota!)
+      post api_v1_apps_path,
+           params: { name: "badsize", server_id: server.id, box_size: "huge" },
+           headers: headers
+      expect(response.body).to include("huge is not a box size").and include("sleeping, small, medium, large, xlarge")
+      expect(AppRecord.find_by(name: "badsize")).to be_nil
+    end
+
     it "defaults box_size to sleeping when not provided" do
       post api_v1_apps_path,
            params: { name: "sleeptest", server_id: server.id },

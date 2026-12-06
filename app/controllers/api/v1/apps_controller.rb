@@ -45,6 +45,8 @@ module Api
           box_size = nil
         elsif Addons::SharedProvisioner.feature_enabled?
           box_size = params[:box_size].presence || "sleeping"
+          # `ps:sizes` lists tier names (standard, performance…); accept them too.
+          box_size = DynoTier::DYNO_TIER_TO_BOX_SIZE.fetch(box_size, box_size)
           shared_engines = Array(params[:enabled_shared_engines])
           begin
             enforce_plan_quota!(current_user, size: box_size, additional: 1)

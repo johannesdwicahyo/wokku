@@ -4,16 +4,16 @@ class DatabaseServiceUpgrade
   #   (plan.dedicated_pg_slots) since the locked spec describes a single
   #   "dedicated DB" slot per box, regardless of engine.
   # - Redis is its own engine + own quota pool (plan.dedicated_redis_slots).
-  # - postgres/redis must upgrade FROM a shared tenant (data migrated).
-  #   mariadb migrates its shared tenant when the app has one (shared
-  #   MariaDB, 2026-10-06), else fresh-creates. MySQL/Mongo: fresh only.
+  # - postgres/redis/mariadb migrate the app's shared tenant when it has
+  #   one; with none they fresh-create (2026-12-06: postgres/redis used to
+  #   raise NoSharedTenant, so `apps:create --dedicated-db postgres` never
+  #   worked). MySQL/Mongo: fresh only.
   # - Size of the dedicated container follows the BOX size, not a plan-
   #   fixed cap. See BOX_SIZE_TO_TIER.
 
   DB_ENGINES_POOL    = %w[postgres mysql mariadb mongodb].freeze
   REDIS_ENGINE       = "redis".freeze
-  ENGINES_WITH_SHARED_SOURCE = %w[postgres redis].freeze
-  ENGINES_WITH_OPTIONAL_SHARED_SOURCE = %w[mariadb].freeze
+  ENGINES_WITH_SHARED_SOURCE = %w[postgres redis mariadb].freeze
 
   # Map box size → DynoTier/ServiceTier name. Mirrors the seed names in
   # db/seeds.rb. Used to derive the dedicated container's resource specs.
@@ -47,13 +47,12 @@ class DatabaseServiceUpgrade
     plan_caps = !Wokku.config.resource_builder?
     raise UpgradeError::PlanNoSlots.new(engine: @engine) if plan_caps && slots_cap(plan).zero?
 
-    # postgres/redis require a shared tenant to upgrade FROM; mariadb uses
-    # one if present (before 2026-10-13 it was ignored → the app landed on an
-    # EMPTY dedicated DB). MySQL/Mongo are fresh-create — nothing to check.
+    # A shared tenant, when the app has one, is migrated (before 2026-10-13
+    # mariadb ignored it → the app landed on an EMPTY dedicated DB).
+    # Without one the dedicated DB is created fresh.
     shared = nil
-    if (ENGINES_WITH_SHARED_SOURCE + ENGINES_WITH_OPTIONAL_SHARED_SOURCE).include?(@engine)
+    if ENGINES_WITH_SHARED_SOURCE.include?(@engine)
       shared = @app.database_services.where(service_type: @engine, shared: true).first
-      raise UpgradeError::NoSharedTenant.new(engine: @engine) if shared.nil? && ENGINES_WITH_SHARED_SOURCE.include?(@engine)
     end
 
     User.transaction do
@@ -95,6 +94,9 @@ class DatabaseServiceUpgrade
         attrs.merge!(cpu: shape.cpu, memory_mb: shape.memory_mb, disk_gb: shape.disk_gb)
       end
       dedicated = DatabaseService.create!(attrs)
+      # Fresh-create: CreateDedicatedDatabaseJob finds its app through this
+      # link (it was never created, so that job always raised "no app linked").
+      DatabaseProvisioner.link!(@app, dedicated) unless shared
 
       job_class(shared).perform_later(dedicated.id)
       dedicated
@@ -125,12 +127,9 @@ class DatabaseServiceUpgrade
   end
 
   def job_class(shared)
-    case @engine
-    when "postgres"    then UpgradeSharedPgToDedicatedJob
-    when "redis"       then UpgradeSharedRedisToDedicatedJob
-    when "mariadb"     then shared ? UpgradeSharedPgToDedicatedJob : CreateDedicatedDatabaseJob
-    when "mysql", "mongodb" then CreateDedicatedDatabaseJob
-    end
+    return CreateDedicatedDatabaseJob unless shared
+
+    @engine == REDIS_ENGINE ? UpgradeSharedRedisToDedicatedJob : UpgradeSharedPgToDedicatedJob
   end
 
   # Bundle v2 REVISED 2026-05-31: dedicated size follows box size, not
