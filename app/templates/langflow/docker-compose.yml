@@ -5,9 +5,8 @@
 # tags: ai, llm, python, workflow
 # icon: ai
 # port: 7860
-# min_tier: standard
+# min_tier: performance
 # generate_secrets: LANGFLOW_SUPERUSER_PASSWORD, LANGFLOW_SECRET_KEY
-# alias_env: LANGFLOW_DATABASE_URL=DATABASE_URL
 
 services:
   langflow:
