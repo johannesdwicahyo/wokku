@@ -2,6 +2,10 @@
 # Build the self-host image on a remote Docker host (the laptop has no
 # daemon) and publish it to ghcr.io so install.sh can pull instead of build.
 #
+# DEFAULT is now the GitHub workflow: Actions → release-image → Run workflow
+# (.github/workflows/release-image.yml, same boot gate, no token on a box).
+# This script is the fallback for when Actions is unavailable.
+#
 #   bin/release-image                 # version = YYYY.MM.DD-<sha7>, also tags :latest
 #   bin/release-image 0.9.0           # explicit version
 #   bin/release-image --no-push       # build + boot-check only (no registry login)
