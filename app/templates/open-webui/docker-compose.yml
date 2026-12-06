@@ -7,6 +7,7 @@
 # deploy_method: docker_image
 # port: 8080
 # generate_secrets: WEBUI_SECRET_KEY
+# min_tier: standard
 
 services:
   open-webui:

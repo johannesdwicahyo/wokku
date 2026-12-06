@@ -6,6 +6,8 @@
 # icon: wiki
 # deploy_method: docker_image
 # port: 3000
+# generate_secrets: APP_SECRET
+# set_url: APP_URL
 
 services:
   docmost:

@@ -5,6 +5,9 @@
 # tags: registry, containers, docker, security, devops
 # icon: developer-tools
 # port: 80
+# hidden: true
+# (harbor-core alone can't boot without its config, cache, registry and portal
+# behind one proxy, which a single-container app can't provide)
 
 services:
   harbor-core:

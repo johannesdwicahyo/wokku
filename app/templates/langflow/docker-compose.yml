@@ -5,10 +5,15 @@
 # tags: ai, llm, python, workflow
 # icon: ai
 # port: 7860
+# min_tier: performance
+# generate_secrets: LANGFLOW_SUPERUSER_PASSWORD, LANGFLOW_SECRET_KEY
 
 services:
   langflow:
     image: langflowai/langflow:1.13.0@sha256:ff2716e017f4a4bbb9e83556bf66c3d5d70a1d3eb7cffd893312600ba84e303f
+    environment:
+      - LANGFLOW_SUPERUSER=admin
+      - LANGFLOW_AUTO_LOGIN=False
     depends_on:
       - postgres
 
