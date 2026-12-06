@@ -7,6 +7,7 @@
 # port: 7860
 # min_tier: performance
 # generate_secrets: LANGFLOW_SUPERUSER_PASSWORD, LANGFLOW_SECRET_KEY
+# postgresql_url: LANGFLOW_DATABASE_URL
 
 services:
   langflow:
