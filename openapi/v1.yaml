@@ -2799,7 +2799,10 @@ paths:
                   default: main
                 box_size:
                   type: string
-                  description: "Bundle v2 size; only when shared add-ons are enabled. One of sleeping, small, medium, large, xlarge (default sleeping); the tier names free, basic, standard, performance, performance-2x are accepted too."
+                  description: Bundle v2 size; only when shared add-ons are enabled.
+                    One of sleeping, small, medium, large, xlarge (default sleeping);
+                    the tier names free, basic, standard, performance, performance-2x
+                    are accepted too.
                 resources:
                   type: object
                   description: Per-process resources (resource-builder mode)

@@ -119,7 +119,11 @@ RSpec.describe "Email sign-in code throttles", type: :request do
     end
 
     it "keeps the JSON responder on every other path" do
-      6.times { post "/users/sign_in", params: { user: { email: "x@example.com", password: "nope" } }, env: { "REMOTE_ADDR" => "10.41.0.1" } }
+      # Frozen clock: logins/ip is 5 per 20 s in fixed windows, and six slow
+      # (bcrypt) sign-ins under parallel CI load could straddle a boundary.
+      travel_to(DAY + 13.hours) do
+        6.times { post "/users/sign_in", params: { user: { email: "x@example.com", password: "nope" } }, env: { "REMOTE_ADDR" => "10.41.0.1" } }
+      end
       expect(response).to have_http_status(:too_many_requests)
       expect(response.media_type).to eq("application/json")
       expect(JSON.parse(response.body)).to eq("error" => "Rate limit exceeded. Retry later.")
