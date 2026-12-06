@@ -1,0 +1,82 @@
+# Publishes the self-host image (ghcr.io/johannesdwicahyo/wokku) from a
+# GitHub runner: build harness/Dockerfile, prove it boots on an EMPTY
+# database and is still serving 30s later, then push :<version> and :latest.
+# Same gate as bin/release-image (kept as the fallback for when Actions is
+# unavailable). Manual only: Actions → release-image → Run workflow.
+name: release-image
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version tag (default: YYYY.MM.DD-<sha7>)"
+        required: false
+        default: ""
+
+concurrency:
+  group: release-image
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/johannesdwicahyo/wokku
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          v="${INPUT_VERSION:-$(date -u +%Y.%m.%d)-$(git rev-parse --short=7 HEAD)}"
+          [[ "$v" =~ ^[0-9A-Za-z._-]+$ ]] || { echo "bad version: $v" >&2; exit 2; }
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          DOCKER_BUILDKIT=1 docker build -q --build-arg "WOKKU_VERSION=$VERSION" \
+            -f harness/Dockerfile -t "$IMAGE:$VERSION" -t "$IMAGE:latest" .
+          docker image inspect "$IMAGE:$VERSION" --format 'size: {{.Size}} bytes'
+
+      # A fresh-install break shipped unnoticed 2026-10-19 → 11-16, and Solid
+      # Queue once took Puma down seconds after a healthy /up (2026-11-16).
+      - name: Boot test on an empty database
+        run: |
+          N=wokku-boottest
+          docker network create $N >/dev/null
+          docker run -d --name $N-db --network $N -e POSTGRES_USER=wokku -e POSTGRES_PASSWORD=wokku \
+            -e POSTGRES_DB=wokku_oss_harness_production postgres:16 >/dev/null
+          for _ in $(seq 1 30); do docker exec $N-db pg_isready -U wokku >/dev/null 2>&1 && break; sleep 2; done
+          docker run -d --name $N-web --network $N -e PGHOST=$N-db -e PGUSER=wokku -e PGPASSWORD=wokku \
+            -e WOKKU_FORCE_SSL=0 -e SECRET_KEY_BASE="$(openssl rand -hex 64)" -e WOKKU_CANONICAL_DOMAIN=localhost \
+            "$IMAGE:$VERSION" >/dev/null
+          up() { docker exec $N-web curl -fsS -o /dev/null -m 2 http://127.0.0.1:3000/up 2>/dev/null; }
+          running() { [ "$(docker inspect -f '{{.State.Running}}' $N-web)" = true ]; }
+          for _ in $(seq 1 60); do
+            if up; then
+              sleep 30
+              running && up && { echo "boot ok (still serving after 30s)"; exit 0; }
+              break
+            fi
+            running || break
+            sleep 3
+          done
+          echo "BOOT FAILED — last log lines:"; docker logs --tail 15 $N-web 2>&1 | cut -c1-200
+          exit 1
+
+      - name: Push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin >/dev/null
+          docker push -q "$IMAGE:$VERSION"
+          docker push -q "$IMAGE:latest"
+          docker logout ghcr.io >/dev/null
+          echo "published $IMAGE:$VERSION and :latest" | tee -a "$GITHUB_STEP_SUMMARY"
