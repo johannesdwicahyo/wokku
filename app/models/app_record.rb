@@ -160,7 +160,7 @@ class AppRecord < ApplicationRecord
   # AddBoxSizeAndEnabledSharedEnginesToAppRecords. Stays in sync with
   # dyno_tier going forward via PlanEnforceable (TBD in Phase 7 sweep).
   BOX_SIZES = %w[sleeping small medium large xlarge].freeze
-  validates :box_size, inclusion: { in: BOX_SIZES }, allow_nil: true
+  validates :box_size, inclusion: { in: BOX_SIZES, message: "%{value} is not a box size (use one of: #{BOX_SIZES.join(", ")})" }, allow_nil: true
 
   # Bundle v2 — which of the 5 shared engines the box has attached.
   # User-pick per box at creation; editable from box settings; cascade-

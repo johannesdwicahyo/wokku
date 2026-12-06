@@ -281,8 +281,9 @@ RSpec.describe DatabaseProvisioner do
     # The live Ghost DBs run mysql:9.6.0 and DatastoreReconcileJob recreates with
     # this image — anything older refuses to start on their data (2026-11-03).
     it "never pins mysql below the 9.6 the live databases run" do
+      # CreateDedicatedDatabaseJob provisions through DatabaseProvisioner now,
+      # so this list is the only mysql image pin.
       expect(Gem::Version.new(described_class::DEFAULT_IMAGES["mysql"].split(":").last)).to be >= Gem::Version.new("9.6.0")
-      expect(CreateDedicatedDatabaseJob::DEFAULT_IMAGES["mysql"]).to eq(described_class::DEFAULT_IMAGES["mysql"])
     end
 
     it "raises the friendly refusal for unsupported engines" do
