@@ -300,10 +300,49 @@ class AppRecord < ApplicationRecord
   # One named volume per container path. The basename alone collides for
   # paths like /a/data and /b/data, so the full path is slugged.
   def mounts_for_converge
-    Array(storage_mounts).map do |path|
-      slug = path.to_s.gsub(%r{\A/|/\z}, "").gsub(%r{[^a-zA-Z0-9]+}, "-").presence || "data"
-      { "volume" => "wokku-#{name}-#{slug}", "path" => path.to_s }
+    Array(storage_mounts).map { |path| { "volume" => volume_name_for(path), "path" => path.to_s } }
+  end
+
+  def self.normalize_storage_path(path)
+    path = path.to_s.strip
+    path == "/" ? path : path.chomp("/")
+  end
+
+  def volume_name_for(path)
+    slug = path.to_s.gsub(%r{\A/|/\z}, "").gsub(%r{[^a-zA-Z0-9]+}, "-").presence || "data"
+    "wokku-#{name}-#{slug}"
+  end
+
+  def storage_folders
+    Array(storage_mounts).map do |p|
+      { path: p, source: storage_mount_sources[p] || "template", volume: volume_name_for(p) }
     end
+  end
+
+  def add_storage_folder!(path, source:)
+    path = self.class.normalize_storage_path(path)
+    return path if Array(storage_mounts).include?(path)
+    reason = Apps::StoragePaths.error_for(self, path, custom: source == "custom")
+    raise Apps::StoragePaths::Invalid, reason if reason
+    update!(
+      storage_mounts: Array(storage_mounts) + [ path ],
+      storage_mounts_ignored: Array(storage_mounts_ignored) - [ path ],
+      storage_mount_sources: storage_mount_sources.merge(path => source)
+    )
+    path
+  end
+
+  def remove_storage_folder!(path)
+    path = self.class.normalize_storage_path(path)
+    raise Apps::StoragePaths::Invalid, "not a data folder" unless Array(storage_mounts).include?(path)
+    update!(
+      storage_mounts: Array(storage_mounts) - [ path ],
+      storage_mounts_ignored: Array(storage_mounts_ignored) | [ path ]
+    )
+  end
+
+  def all_volume_names
+    (Array(storage_mounts) | Array(storage_mounts_ignored)).map { |p| volume_name_for(p) }.uniq
   end
 
   # Bytes → GB from the wokkud heartbeat's hourly volume_usage (spec §6).

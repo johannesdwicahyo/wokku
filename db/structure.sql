@@ -218,7 +218,10 @@ CREATE TABLE public.app_records (
     last_request_at timestamp(6) without time zone,
     request_count_seen bigint,
     relay_flagged_at timestamp(6) without time zone,
-    github_installation_id bigint
+    github_installation_id bigint,
+    storage_mounts_ignored jsonb DEFAULT '[]'::jsonb NOT NULL,
+    storage_mount_sources jsonb DEFAULT '{}'::jsonb NOT NULL,
+    volumes_checked_image character varying
 );
 
 
@@ -4893,6 +4896,7 @@ ALTER TABLE ONLY public.dyno_allocations
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261208000001'),
 ('20261202000001'),
 ('20261201000002'),
 ('20261201000001'),
