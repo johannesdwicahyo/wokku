@@ -4,8 +4,9 @@ module Apps
     class Invalid < StandardError; end
 
     MAX_FOLDERS = 5
+    CODE_DIRS = %w[/app /usr/src/app /var/www /srv/app].freeze
     MAX_LENGTH = 255
-    SYSTEM_DIRS = %w[/etc /proc /sys /dev /bin /sbin /usr /lib /lib64 /boot /run /root].freeze
+    SYSTEM_DIRS = %w[/etc /proc /sys /dev /run].freeze
 
     # Returns a reason string, or nil when the path is acceptable.
     # custom: true means a customer-typed folder (extra guards on app code dirs).
@@ -16,6 +17,7 @@ module Apps
       return "contains invalid characters" if path.match?(/[[:cntrl:]]/) || path.split("/").include?("..")
       path = AppRecord.normalize_storage_path(path)
       return "cannot be the root folder" if path == "/"
+      return "must be a canonical path" if path.split("/").drop(1).any? { |s| s.empty? || s == "." }
       return "is a system folder" if SYSTEM_DIRS.any? { |d| path == d || path.start_with?("#{d}/") }
 
       if custom
@@ -23,7 +25,7 @@ module Apps
           wd = AppRecord.normalize_storage_path(workdir)
           return "would hide the app's code" if path == wd || wd.start_with?("#{path}/")
         end
-        return "would hide the app's code" if path == "/app"
+        return "would hide the app's code" if CODE_DIRS.any? { |d| path == d || d.start_with?("#{path}/") }
       end
 
       mounts = Array(app.storage_mounts)
