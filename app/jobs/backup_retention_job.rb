@@ -35,6 +35,12 @@ class BackupRetentionJob < ApplicationJob
       label = AppRecord.find_by(id: app_id)&.name || app_id
       Rails.logger.info("[BackupRetentionJob] volume #{label}/#{mount}: deleted #{deleted}, kept #{keep.size}") if deleted.positive?
     end
+
+    # Orphans: the app was deleted (FK nullified), so no GFS group owns them.
+    # Kept for the destination's retention window, then deleted with R2 object.
+    Backup.kind_volume.where(status: "completed", app_record_id: nil).includes(:backup_destination).find_each do |backup|
+      delete_backup(backup) if backup.expired?
+    end
   end
 
   private

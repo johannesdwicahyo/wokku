@@ -56,7 +56,7 @@ module Apps
         # Data folders: the old stack stops (consistent copy), each volume is
         # copied to its new name, and the old volumes go only once the new
         # stack is up. Without folders the old stack never stops.
-        stopped = swarm && @app.storage_folders.any?
+        stopped = swarm && @app.all_volume_names.any?
         moved = stopped ? move_volumes!(new_name, image_ref, idle) : []
 
         rename_rows!(old_name, new_name)
@@ -106,15 +106,22 @@ module Apps
       end
 
       # Returns [[old, new], ...] for the volumes copied. Any failure (or a
-      # volume already holding a new name — never merge into someone else's
-      # or a leftover) drops only the copies this rename created, restarts
+      # new name already on the host or claimed by another app — never merge
+      # into someone else's or a leftover) drops only the copies this rename created, restarts
       # the old name as it was, and aborts with the rows untouched.
       def move_volumes!(new_name, image_ref, idle)
         created = []
         stopped = false
         server = @app.server
         prefix = "wokku-#{@app.name}-"
-        pairs = @app.storage_folders.map { |f| [ f[:volume], "wokku-#{new_name}-#{f[:volume].delete_prefix(prefix)}" ] }
+        # Mounts AND ignored folders: an ignored volume left under the old
+        # name would be mounted by the next app to take that name.
+        pairs = @app.all_volume_names.map { |old| [ old, "wokku-#{new_name}-#{old.delete_prefix(prefix)}" ] }
+        # Same guard as Apps::StoragePaths: x's /bar/data renamed to foo is
+        # wokku-foo-bar-data, which is app foo-bar's /data.
+        others = AppRecord.where(server_id: @app.server_id).where.not(id: @app.id).flat_map(&:all_volume_names)
+        clash = pairs.map(&:last) & others
+        raise "volume #{clash.join(', ')} belongs to another app on this server" if clash.any?
         taken = pairs.map(&:last).select { |n| Apps::Volumes.exists?(server, n) }
         raise "volume #{taken.join(', ')} already exists on the host" if taken.any?
         pairs.select! { |old, _| Apps::Volumes.exists?(server, old) }

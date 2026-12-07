@@ -182,11 +182,27 @@ RSpec.describe BackupRetentionJob, type: :job do
     it "never deletes a volume group with a null app_record_id (nullified by FK on app delete)" do
       app = create(:app_record)
       mount = "/var/lib/dokku/data/storage/orphan/uploads"
-      backups = Array.new(10) { |i| create(:backup, :volume, app_record: app, mount_path: mount, status: "completed", created_at: i.days.ago) }
+      # Within retention (expired orphans are swept separately, below): ten on
+      # one day, so a GFS walk WOULD delete nine if it ran on the null group.
+      backups = Array.new(10) { |i| create(:backup, :volume, app_record: app, mount_path: mount, status: "completed", created_at: i.minutes.ago) }
       Backup.where(id: backups.map(&:id)).update_all(app_record_id: nil) # simulate ON DELETE SET NULL
       allow_any_instance_of(described_class).to receive(:delete_backup) { |_j, b| b.destroy! }
 
       expect { described_class.new.perform }.not_to change { Backup.where(mount_path: mount).count }
+    end
+
+    it "deletes an orphaned volume backup (app deleted) once past the destination's retention, keeps a fresh one" do
+      app = create(:app_record)
+      expired = create(:backup, :volume, app_record: app, status: "completed", created_at: 31.days.ago)
+      fresh = create(:backup, :volume, app_record: app, status: "completed", created_at: 2.days.ago)
+      Backup.where(id: [ expired.id, fresh.id ]).update_all(app_record_id: nil)
+      deleted = []
+      allow_any_instance_of(described_class).to receive(:delete_backup) { |_j, b| deleted << b.id && b.destroy! }
+
+      described_class.new.perform
+
+      expect(deleted).to eq([ expired.id ])
+      expect(Backup.exists?(fresh.id)).to be(true)
     end
   end
   it "keeps only the newest free_cap backups of a shared database" do

@@ -51,11 +51,21 @@ RSpec.describe Backup do
         create(:backup, :volume, app_record: app, database_service: nil)
       }.not_to raise_error
     end
+  end
 
-    it "destroying an app destroys its volume backup rows" do
+  describe "volume backups outlive their app (final pre-delete backup)" do
+    it "destroying the app keeps its volume backups, nullified, and they stay updatable" do
       app = create(:app_record)
-      create(:backup, :volume, app_record: app, database_service: nil)
-      expect { app.destroy! }.to change(Backup, :count).by(-1)
+      backup = create(:backup, :volume, app_record: app)
+
+      app.destroy!
+
+      expect(backup.reload.app_record_id).to be_nil
+      expect(backup.update(status: "completed", size_bytes: 42)).to be(true)
+    end
+
+    it "still requires app_record when a volume backup is created" do
+      expect(build(:backup, :volume, app_record: nil)).not_to be_valid
     end
   end
 end

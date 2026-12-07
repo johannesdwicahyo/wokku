@@ -248,6 +248,27 @@ RSpec.describe Apps::Lifecycle::Renamer do
         expect(converges.last).to eq([ :converge, "app-a", { image_ref: image, detect_volumes: false } ])
       end
 
+      it "moves ignored-folder volumes too (none left behind under the old name)" do
+        app.update!(storage_mounts_ignored: [ "/old" ])
+
+        described_class.new(app).call!("app-b")
+
+        expect(calls).to include([ :copy, "wokku-app-a-old", "wokku-app-b-old" ])
+        expect(calls.last(2)).to contain_exactly([ :vol_remove, "wokku-app-a-data" ], [ :vol_remove, "wokku-app-a-old" ])
+      end
+
+      it "refuses before any stop when a new volume name belongs to another app on the server" do
+        app.update!(storage_mounts: [ "/bar/data" ])
+        create(:app_record, server: app.server, name: "app-b-bar", storage_mounts: [ "/data" ])
+
+        expect { described_class.new(app).call!("app-b") }
+          .to raise_error(Apps::Lifecycle::Error, /another app/) { |e| expect(e.code).to eq(:volume_copy_failed) }
+
+        expect(converges).to be_empty
+        expect(Apps::Volumes).not_to have_received(:copy!)
+        expect(app.reload.name).to eq("app-a")
+      end
+
       it "an old-volume removal failure is reported but the rename succeeds" do
         allow(Apps::Volumes).to receive(:remove!).and_raise(Hosts::Ssh::CommandError, "in use")
 

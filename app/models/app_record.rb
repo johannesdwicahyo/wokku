@@ -108,7 +108,9 @@ class AppRecord < ApplicationRecord
   has_many :process_scales, dependent: :destroy
   has_many :app_databases, dependent: :destroy
   has_many :database_services, through: :app_databases
-  has_many :volume_backups, -> { kind_volume }, class_name: "Backup", dependent: :destroy
+  # :nullify, not :destroy: the final pre-delete backup (Apps::Destroyer) must
+  # outlive the app; BackupRetentionJob sweeps orphans past retention.
+  has_many :volume_backups, -> { kind_volume }, class_name: "Backup", dependent: :nullify
 
   # The "primary" database for app-scoped flows (backup-now, overview
   # card, etc). In steady state every app has at most one DB attached
