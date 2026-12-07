@@ -17,6 +17,7 @@ RSpec.describe "wokku:volumes:adopt" do
     allow(Apps::Volumes).to receive(:anonymous_source).and_return("a" * 64)
     allow(Apps::Volumes).to receive(:newest_task_volume).and_return(nil)
     allow(Apps::Volumes).to receive(:exists?).and_return(false)
+    allow(Apps::Volumes).to receive(:exists?).with(anything, "a" * 64).and_return(true)
     allow(Apps::Volumes).to receive(:copy!).and_return({ files: 3, bytes: 99 })
     allow(Apps::Volumes).to receive(:remove!)
     allow(Lifecycle::Ops).to receive(:converge!)
@@ -78,14 +79,53 @@ RSpec.describe "wokku:volumes:adopt" do
     expect(out).to include("destination exists")
   end
 
-  it "cleans up and restores a running app when the copy fails" do
+  it "on copy failure cleans up, saves nothing, does not converge after the stop and leaves the app stopped" do
     allow(Apps::Volumes).to receive(:copy!).and_raise(Apps::Volumes::CopyMismatch, "bytes 1 -> 0")
     out = run
     expect(Apps::Volumes).to have_received(:remove!).with(app.server, to)
     expect(app.reload.storage_mounts).to be_blank
     expect(app.volumes_checked_image).to be_nil
-    expect(Lifecycle::Ops).to have_received(:converge!).twice
-    expect(out).to include("bytes 1 -> 0")
+    expect(Lifecycle::Ops).to have_received(:converge!).once # the stop only
+    expect(out).to include("RECOVER prom01 /data source=#{'a' * 64}")
+    expect(out).to include("prom01 FAILED (left stopped): bytes 1 -> 0")
+    expect(out).not_to include("restarted")
+  end
+
+  it "treats an add_storage_folder! raise like a copy failure" do
+    allow_any_instance_of(AppRecord).to receive(:add_storage_folder!).and_raise("boom")
+    out = run
+    expect(Apps::Volumes).to have_received(:remove!).with(app.server, to)
+    expect(app.reload.storage_mounts).to be_blank
+    expect(Lifecycle::Ops).to have_received(:converge!).once
+    expect(out).to include("RECOVER prom01 /data source=#{'a' * 64}")
+    expect(out).to include("FAILED (left stopped): boom")
+  end
+
+  it "fails when the source disappeared before the copy" do
+    allow(Apps::Volumes).to receive(:exists?).with(app.server, "a" * 64).and_return(false)
+    out = run
+    expect(Apps::Volumes).not_to have_received(:copy!)
+    expect(app.reload.storage_mounts).to be_blank
+    expect(Lifecycle::Ops).to have_received(:converge!).once
+    expect(out).to include("source volume #{'a' * 64} disappeared")
+  end
+
+  %i[sleeping crashed].each do |st|
+    it "skips a #{st} app" do
+      app.update_column(:status, AppRecord.statuses[st])
+      out = run
+      expect(out).to include("prom01: skipped")
+      expect(Apps::Volumes).not_to have_received(:copy!)
+      expect(Lifecycle::Ops).not_to have_received(:converge!)
+    end
+  end
+
+  it "dry run reads the image without pulling and reports a missing image" do
+    ENV["DRY_RUN"] = "1"
+    run
+    expect(Apps::Volumes).to have_received(:image_config).with(app.server, ref, pull: false)
+    allow(Apps::Volumes).to receive(:image_config).and_raise(Hosts::Ssh::CommandError, "no such image")
+    expect(run).to include("prom01 image not on host — dry run can't plan it")
   end
 
   it "refuses ghost-87dk without FORCE and carries on" do

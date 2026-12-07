@@ -36,7 +36,16 @@ module VolumesAdopt
     ref = image_ref(app)
     return puts("#{app.name}: no current image, skipped") if ref.blank?
 
-    cfg = Apps::Volumes.image_config(server, ref)
+    unless app.running? || app.stopped?
+      return puts("#{app.name}: skipped (status #{app.status}; only running or stopped apps are adopted)")
+    end
+
+    cfg = begin
+      dry ? Apps::Volumes.image_config(server, ref, pull: false) : Apps::Volumes.image_config(server, ref)
+    rescue StandardError => e
+      raise unless dry
+      return puts("#{app.name} image not on host — dry run can't plan it (#{e.message})")
+    end
     known = Array(app.storage_mounts) + Array(app.storage_mounts_ignored)
     paths = cfg[:volumes].map { |p| AppRecord.normalize_storage_path(p) }.uniq - known
     paths.select! { |p| Apps::StoragePaths.error_for(app, p, workdir: cfg[:workdir], custom: false).nil? }
@@ -58,11 +67,14 @@ module VolumesAdopt
     formation = ::Lifecycle::Ops.current_formation(app)
     was_running = app.running? && formation["web"].to_i > 0
     created = []
+    stopped = false
     begin
       if was_running && plan.any? { |h| h[:from] }
+        stopped = true # set before the call: a failed stop may still have half-applied
         ::Lifecycle::Ops.converge!(app, formation: ::Lifecycle::Ops.stop_formation(app), allow_empty: true, detect_volumes: false)
       end
       plan.select { |h| h[:from] }.each do |h|
+        raise "source volume #{h[:from]} disappeared" unless Apps::Volumes.exists?(server, h[:from])
         created << h[:to] # before copy!: it creates the destination first
         r = Apps::Volumes.copy!(server, from: h[:from], to: h[:to])
         puts "#{app.name} #{h[:path]} #{h[:from]}→#{h[:to]} #{r[:files]} files #{r[:bytes]} bytes"
@@ -78,17 +90,21 @@ module VolumesAdopt
         puts "#{app.name}: could not remove #{n}: #{re.message}"
       end
       app.reload
-      restart(app, formation) if was_running
-      return puts("#{app.name}: FAILED #{e.class}: #{e.message} (rolled back, nothing saved)")
+      # Never converge here: a restart would boot on a fresh EMPTY anonymous
+      # volume and hide the data. The app stays stopped for a human.
+      plan.select { |h| h[:from] }.each { |h| puts "RECOVER #{app.name} #{h[:path]} source=#{h[:from]}" }
+      return puts("#{app.name} FAILED (left stopped): #{e.message}")
     end
-    restart(app, formation) if was_running
-    puts "#{app.name}: adopted #{plan.size} folder(s)#{was_running ? ', restarted' : ', left stopped'}"
+    restarted = was_running && restart(app, formation)
+    puts "#{app.name}: adopted #{plan.size} folder(s)#{restarted ? ', restarted' : was_running ? ', NOT restarted' : ', left stopped'}"
   end
 
   def restart(app, formation)
     ::Lifecycle::Ops.converge!(app, formation: formation, allow_empty: true, detect_volumes: false)
+    true
   rescue StandardError => e
     puts "#{app.name}: RESTART FAILED #{e.class}: #{e.message} — restart it by hand"
+    false
   end
 end
 
