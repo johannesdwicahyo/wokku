@@ -13,6 +13,11 @@ module Apps
     #      op to succeed): remove the old-name services and clean up legacy
     #      Domain rows, bare repo, DNS — all best-effort, never blocking.
     #
+    # Data folders (named volumes) break step 1's "untouched": they're copied
+    # under a stopped old stack first (#move_volumes!), so an app WITH folders
+    # has brief downtime; any failure restarts the old name on its intact
+    # volumes. Old volumes are removed only after step 3.
+    #
     # Registry note: old deploys' image refs keep the wokku/<old-name> repo
     # name; rollback rows are left alone on purpose — those tags still exist
     # and remain rollback-able, they just live under the old repo name.
@@ -43,29 +48,51 @@ module Apps
         # converge at a repo that doesn't exist. blank = never deployed =
         # nothing running = no swarm dance needed.
         image_ref = current_image_ref if @app.wokkud_lifecycle?
+        swarm = @app.wokkud_lifecycle? && image_ref.present?
+        # A stopped/sleeping app keeps its process_scales, so a plain
+        # converge would boot it under the new name. Captured before the
+        # data-folder stop below, which is also what a rollback restores.
+        idle = (@app.stopped? || @app.sleeping?) ? { formation: ::Lifecycle::Ops.stop_formation(@app), allow_empty: true } : {}
+        # Data folders: the old stack stops (consistent copy), each volume is
+        # copied to its new name, and the old volumes go only once the new
+        # stack is up. Without folders the old stack never stops.
+        stopped = swarm && @app.all_volume_names.any?
+        moved = stopped ? move_volumes!(new_name, image_ref, idle) : []
 
-        rename_rows!(old_name, new_name)
+        begin
+          rename_rows!(old_name, new_name)
+        rescue ActiveRecord::RecordInvalid => e
+          # AppRecord's cross-app volume guard (move_volumes! checks it too, before any stop).
+          @app.reload
+          if stopped
+            drop_volumes(moved.map(&:last))
+            restore_old!(image_ref, idle)
+          end
+          raise Apps::Lifecycle::Error.new("Rename refused: #{e.record.errors.full_messages.to_sentence}", code: :invalid)
+        end
 
-        if @app.wokkud_lifecycle? && image_ref.present?
+        if swarm
           begin
             # Fresh port for the new-name web service; the old one still
             # holds old_port until it's removed below.
             @app.update!(swarm_port: nil)
-            # A stopped/sleeping app keeps its process_scales, so a plain
-            # converge would boot it under the new name.
-            idle = (@app.stopped? || @app.sleeping?) ? { formation: ::Lifecycle::Ops.stop_formation(@app), allow_empty: true } : {}
-            ::Lifecycle::Ops.converge!(@app, image_ref: image_ref, **idle)
+            ::Lifecycle::Ops.converge!(@app, image_ref: image_ref, detect_volumes: false, **idle)
           rescue StandardError => e
-            # Abort loud: roll the rows back — the old services never
-            # stopped, so the app is still serving under the old name.
+            # Abort loud: roll the rows back — the app is back under the old
+            # name (on its intact old volumes, restarted if the copy stopped it).
             # swarm_port unconditionally back to old_port: converge! may have
             # allocated a fresh one, and Caddy must keep dialing the port the
-            # old (still-running) web service publishes.
+            # old web service publishes.
             @app.update!(swarm_port: old_port)
             rename_rows!(new_name, old_name)
+            if stopped
+              drop_volumes(moved.map(&:last))
+              restore_old!(image_ref, idle)
+            end
             raise Apps::Lifecycle::Error.new("Rename aborted, app unchanged — new stack failed to start: #{e.message}", code: :dokku_error)
           end
           remove_old_swarm_stack(old_name, new_name)
+          drop_volumes(moved.map(&:first))
         end
 
         cleanup_legacy_domains(old_name)
@@ -80,12 +107,58 @@ module Apps
       # wokkud-built Deploy, else the last succeeded stack.converge op's
       # persisted image_ref (adopted apps). Op params store the literal ref
       # string, so both paths yield a wokku/<old-name> ref that really exists.
-      def current_image_ref
-        deploy = @app.deploys.where(status: :succeeded).order(created_at: :desc).first
-        ref = deploy&.wokkud_image_ref if deploy&.builder == "wokkud"
-        ref || ::Lifecycle::Ops.image_ref_from(
-          @app.lifecycle_ops.succeeded.where(kind: "stack.converge").order(:created_at).last&.params
-        )
+      def current_image_ref = ::Lifecycle::Ops.current_image_ref(@app)
+
+      # Returns [[old, new], ...] for the volumes copied. Any failure (or a
+      # new name already on the host or claimed by another app — never merge
+      # into someone else's or a leftover) drops only the copies this rename created, restarts
+      # the old name as it was, and aborts with the rows untouched.
+      def move_volumes!(new_name, image_ref, idle)
+        created = []
+        stopped = false
+        server = @app.server
+        prefix = "wokku-#{@app.name}-"
+        # Mounts AND ignored folders: an ignored volume left under the old
+        # name would be mounted by the next app to take that name.
+        pairs = @app.all_volume_names.map { |old| [ old, "wokku-#{new_name}-#{old.delete_prefix(prefix)}" ] }
+        # Same guard as Apps::StoragePaths: x's /bar/data renamed to foo is
+        # wokku-foo-bar-data, which is app foo-bar's /data.
+        clash = pairs.map(&:last) & AppRecord.volume_names_claimed_on(@app.server_id, except_id: @app.id)
+        raise "volume #{clash.join(', ')} belongs to another app on this server" if clash.any?
+        taken = pairs.map(&:last).select { |n| Apps::Volumes.exists?(server, n) }
+        raise "volume #{taken.join(', ')} already exists on the host" if taken.any?
+        pairs.select! { |old, _| Apps::Volumes.exists?(server, old) }
+
+        stopped = true # set before the call: a failed stop may still have half-applied
+        ::Lifecycle::Ops.converge!(@app, formation: ::Lifecycle::Ops.stop_formation(@app), allow_empty: true, detect_volumes: false)
+        pairs.each do |from, to|
+          created << to # before copy!: it creates the destination first
+          Apps::Volumes.copy!(server, from: from, to: to)
+        end
+        pairs
+      rescue StandardError => e
+        drop_volumes(created)
+        restore_old!(image_ref, idle) if stopped
+        raise Apps::Lifecycle::Error.new("Rename aborted, app unchanged — data folders not copied: #{e.message}", code: :volume_copy_failed)
+      end
+
+      def restore_old!(image_ref, idle)
+        ::Lifecycle::Ops.converge!(@app, image_ref: image_ref, detect_volumes: false, **idle)
+      rescue StandardError => e
+        report(e, "Renamer: #{@app.name} not restarted after aborted rename", action: "rename_restore")
+      end
+
+      def drop_volumes(names)
+        names.each do |name|
+          Apps::Volumes.remove!(@app.server, name)
+        rescue StandardError => e
+          report(e, "Renamer: volume #{name} not removed (prune manually)", action: "rename_volume_remove")
+        end
+      end
+
+      def report(error, message, action:)
+        Rails.logger.warn("#{message}: #{error.message}")
+        Sentry.capture_exception(error, extra: { app_id: @app.id, action: action }) if defined?(Sentry)
       end
 
       # App row + canonical Domain row flip together: Routers::ConfigBuilder

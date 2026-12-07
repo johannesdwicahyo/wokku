@@ -38,4 +38,25 @@ RSpec.describe Preview::Destroyer do
     expect { described_class.new(preview).call }
       .to change { AppRecord.where(id: preview.id).count }.by(-1)
   end
+
+  it "removes the preview's exact data volumes (no backup) before deleting the row" do
+    preview.update!(storage_mounts: [ "/data" ])
+    allow(Apps::Volumes).to receive(:remove!)
+    allow(VolumeBackupService).to receive(:new)
+
+    described_class.new(preview).call
+
+    expect(Apps::Volumes).to have_received(:remove!).with(server, "wokku-#{preview.name}-data")
+    expect(VolumeBackupService).not_to have_received(:new)
+  end
+
+  it "still deletes the preview row when volume removal fails" do
+    preview.update!(storage_mounts: [ "/data" ])
+    allow(Apps::Volumes).to receive(:remove!).and_raise(Hosts::Ssh::CommandError, "in use")
+    allow(Sentry).to receive(:capture_exception)
+
+    expect { described_class.new(preview).call }
+      .to change { AppRecord.where(id: preview.id).count }.by(-1)
+    expect(Sentry).to have_received(:capture_exception)
+  end
 end

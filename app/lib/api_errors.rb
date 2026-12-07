@@ -91,6 +91,9 @@ module ApiErrors
     not_supported:       { status: :unprocessable_entity, retryable: false,
                          message: "This setting is not supported",
                          hint: "The platform doesn't offer this option; nothing was changed." },
+    storage_path_invalid: { status: :unprocessable_entity, retryable: false,
+                         message: "Invalid data folder path",
+                         hint: "Use an absolute path inside the container that isn't a system directory." },
     storage_retired:     { status: :gone, retryable: false,
                          message: "Volume mount management has been retired",
                          hint: "Persistent volumes are platform-managed; contact support if your app needs a new mount." },
@@ -206,6 +209,7 @@ module ApiErrors
   # every service-error rescue site renders through the same typed shape.
   SERVICE_CODE_MAP = {
     dokku_error:         :dokku_command_failed,
+    volume_copy_failed:  :dokku_command_failed,
     container_not_found: :app_not_running,
     name_taken:          :already_exists,
     invalid_name:        :invalid_params,

@@ -299,6 +299,20 @@ RSpec.describe TemplateDeployer, "branch coverage" do
       expect(deploy(template, app_name: "umami-test2")[:success]).to be true
     end
 
+    it "fails loudly (no converge) when a template folder is another app's volume" do
+      AppRecord.create!(name: "clash-app", server: server, team: team, creator: user, storage_mounts: [ "/data" ])
+      expect(::Lifecycle::Ops).not_to receive(:converge!)
+      result = deploy(template, app_name: "clash")
+      expect(result[:success]).to be false
+      expect(result[:error]).to match(/conflicts with another app's volume/)
+    end
+
+    it "stores normalized template folder paths" do
+      allow(::Lifecycle::Ops).to receive(:converge!).and_return(true)
+      deploy(template.merge(storage_mounts: [ "/app/data/" ]), app_name: "umami-norm")
+      expect(AppRecord.find_by!(name: "umami-norm").storage_mounts).to eq([ "/app/data" ])
+    end
+
     it "does not shell out to dokku for storage — the mount rides on the record" do
       allow(::Lifecycle::Ops).to receive(:converge!).and_return(true)
       expect(Hosts::Ssh).not_to receive(:new)

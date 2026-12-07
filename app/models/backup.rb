@@ -10,7 +10,9 @@ class Backup < ApplicationRecord
   # DELETE; the detached row must stay updatable as the surviving restore
   # artifact.
   validates :database_service, presence: true, if: :kind_database?, on: :create
-  validates :app_record, presence: true, if: :kind_volume?
+  # on: :create — a volume backup outlives its app (nullified on app delete)
+  # and must stay updatable as the restore artifact.
+  validates :app_record, presence: true, if: :kind_volume?, on: :create
   validates :mount_path, presence: true, if: :kind_volume?
 
   scope :completed, -> { where(status: "completed") }

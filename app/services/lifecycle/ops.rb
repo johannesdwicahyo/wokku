@@ -57,7 +57,8 @@ module Lifecycle
     end
 
     def self.converge!(app, image_ref: nil, formation: nil, restart: false, tag_from_local: false, wait: true,
-                        timeout: 630, allow_empty: false, deploy: nil, formation_commands: nil)
+                        timeout: 630, allow_empty: false, deploy: nil, formation_commands: nil, detect_volumes: true)
+      explicit_image = image_ref.present?
       # A caller mid-deploy passes the in-flight deploy explicitly (it's still
       # :building, so the latest-succeeded fallback would run the PREVIOUS
       # deploy's Procfile commands — the exact word-split bug B5a fixes).
@@ -101,6 +102,8 @@ module Lifecycle
       # crash-loop) always pass.
       raise RunNotAllowed, app if desired.values.any? { |c| c.to_i.positive? } && !app.run_allowed?
       guard_formation!(app, desired) unless allow_empty
+      # After the gates (a rejected converge must not copy/save anything), before mounts are read.
+      Apps::VolumeDetector.call(app, image_ref) if explicit_image && !tag_from_local && detect_volumes
       # dokku injects PORT at container create; Swarm tasks only get env from
       # these params, and ingress TargetPort routes to container_port — the
       # process must bind exactly that, so PORT is forced to match (first-rung
@@ -223,6 +226,12 @@ module Lifecycle
     def self.run_image_ref(app, deploy)
       ref = deploy&.wokkud_image_ref if deploy&.builder == "wokkud"
       ref || image_ref_from(app.lifecycle_ops.succeeded.where(kind: "stack.converge").order(:created_at).last&.params)
+    end
+
+    # The app's current image (rename, storage detection, the adopt task):
+    # the run_image_ref chain off the last succeeded deploy.
+    def self.current_image_ref(app)
+      run_image_ref(app, app.deploys.where(status: :succeeded).order(created_at: :desc).first)
     end
 
     # `wokku run`. Assembly mirrors converge!: same image fallback chain, same

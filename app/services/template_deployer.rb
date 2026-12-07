@@ -70,7 +70,7 @@ class TemplateDeployer
           # volume list off the record, so they're set once here rather than
           # recomputed from the template on every later restart/scale/wake.
           container_port: template[:container_port] || 3000,
-          storage_mounts: Array(template[:storage_mounts]),
+          storage_mounts: Array(template[:storage_mounts]).map { |m| AppRecord.normalize_storage_path(m) },
           healthcheck_json: template[:healthcheck],
           wokkud_native: true, wokkud_routed: true,
           wokkud_git: true, wokkud_lifecycle: true

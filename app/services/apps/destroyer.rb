@@ -44,6 +44,9 @@ module Apps
       exclusive_dbs = @app.database_services.select { |db| db.app_records.where.not(id: @app.id).empty? }
 
       bucket = @app.object_storage_bucket
+      # Exact names only (never a wokku-<name>- prefix: app "foo" must not
+      # take "foo-bar"'s volumes). Read before any row mutation.
+      volume_names = @app.all_volume_names
 
       # Flagged apps run as Swarm services — tear the stack down BEFORE the
       # record cascade (lifecycle_ops is dependent: :destroy) so the services
@@ -64,6 +67,12 @@ module Apps
           ::Lifecycle::Ops.issue!(@app, "registry.prune", { "repo" => "wokku/#{@app.name}", "keep_tags" => [] },
                                   wait: true, timeout: 120)
         end
+      end
+
+      # After the stack is gone (a mounted volume can't be removed) and while
+      # the app row still exists (the final backup's Backup row references it).
+      if volume_names.any?
+        best_effort("remove data volumes for #{@app.name}", step: "Removing data volumes") { remove_volumes(volume_names) }
       end
 
       best_effort("remove DNS records for #{@app.name}", step: "Removing DNS records") do
@@ -106,6 +115,23 @@ module Apps
     def ensure_idle!
       in_flight = @app.deploys.where(status: [ :pending, :building ]).where(created_at: IN_FLIGHT_WINDOW.ago..).exists?
       raise ::Lifecycle::Ops::Busy, @app if in_flight
+    end
+
+    # Per volume, independently: paid owners get a final backup first, and a
+    # failed backup keeps that volume on the host (never delete unbacked data).
+    def remove_volumes(names)
+      plan = @app.owner_plan
+      paid = plan && !plan.free?
+      names.each do |name|
+        next unless Apps::Volumes.exists?(@app.server, name)
+        VolumeBackupService.new(@app, "/var/lib/docker/volumes/#{name}/_data").perform! if paid
+        Apps::Volumes.remove!(@app.server, name)
+      rescue => e
+        message = "Apps::Destroyer: data volume #{name} of #{@app.name} not removed: #{e.message}"
+        Rails.logger.warn(message)
+        @warnings << message
+        Sentry.capture_exception(e, extra: { app_id: @app.id, volume: name, action: "destroy_volume" }) if defined?(Sentry)
+      end
     end
 
     def best_effort(description, step: nil)

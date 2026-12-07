@@ -34,12 +34,19 @@ module Apps
             created_by_id: @user.id,
             deploy_branch: @source.deploy_branch,
             container_port: @source.container_port,
+            # Folder lists only; the clone starts with empty volumes.
+            storage_mounts: @source.storage_mounts,
+            storage_mounts_ignored: @source.storage_mounts_ignored,
+            storage_mount_sources: @source.storage_mount_sources,
             wokkud_native: true, wokkud_routed: true,
             wokkud_git: true, wokkud_lifecycle: true
           )
           @source.env_vars.find_each do |ev|
             new_app.env_vars.create!(key: ev.key, value: ev.value)
           end
+        rescue ActiveRecord::RecordInvalid => e
+          # e.g. a copied folder whose volume name is another app's live data.
+          raise Apps::Lifecycle::Error.new("Clone refused: #{e.record.errors.full_messages.to_sentence}", code: :invalid)
         end
 
         clone_bare_repo(new_app)
@@ -80,7 +87,7 @@ module Apps
           if image.blank?
             raise Apps::Lifecycle::Error.new("Source app has no deployable image — deploy #{@source.name} first or clone with skip_deploy", code: :invalid)
           end
-          ::Lifecycle::Ops.converge!(new_app, image_ref: image,
+          ::Lifecycle::Ops.converge!(new_app, image_ref: image, detect_volumes: false,
                                      formation_commands: ::Lifecycle::Ops.formation_commands_from(prev.params))
         end
       rescue Apps::Lifecycle::Error

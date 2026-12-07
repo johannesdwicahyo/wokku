@@ -16,6 +16,15 @@ RSpec.describe Apps::Lifecycle::Cloner do
         .to raise_error(Apps::Lifecycle::Error, /name/i)
     end
 
+    it "refuses (Lifecycle::Error, nothing created) a clone whose data folder is another app's live volume" do
+      AppRecord.create!(name: "ghost-uoes", server: source.server, team: source.team, created_by_id: user.id,
+                        storage_mounts: [ "/var/lib/ghost/content" ])
+      source.update!(storage_mounts: [ "/uoes/var/lib/ghost/content" ])
+      expect { described_class.new(source, user: user).call!("ghost", skip_deploy: true) }
+        .to raise_error(Apps::Lifecycle::Error, /conflicts with another app's volume/)
+        .and(not_change(AppRecord, :count))
+    end
+
     it "raises Apps::Lifecycle::Error if name is taken on the same server" do
       AppRecord.create!(name: "already-here", server: source.server, team: source.team, created_by_id: user.id)
       expect { described_class.new(source, user: user).call!("already-here", skip_deploy: true) }
@@ -41,6 +50,20 @@ RSpec.describe Apps::Lifecycle::Cloner do
       expect(new_app).to be_wokkud_lifecycle
       expect(new_app.env_vars.pluck(:key, :value).sort).to eq(source.env_vars.pluck(:key, :value).sort)
       expect(dns).to have_received(:create_app_record).with("clone-of-me", source.server.host)
+    end
+
+    it "copies the data folder lists (not the data, not the checked image)" do
+      source.update!(storage_mounts: [ "/data" ], storage_mounts_ignored: [ "/tmp/cache" ],
+                     storage_mount_sources: { "/data" => "custom" }, volumes_checked_image: "img:1")
+      allow(Apps::Volumes).to receive(:copy!)
+
+      new_app = described_class.new(source, user: user).call!("clone-of-me", skip_deploy: true)
+
+      expect(new_app.storage_mounts).to eq([ "/data" ])
+      expect(new_app.storage_mounts_ignored).to eq([ "/tmp/cache" ])
+      expect(new_app.storage_mount_sources).to eq({ "/data" => "custom" })
+      expect(new_app.volumes_checked_image).to be_nil
+      expect(Apps::Volumes).not_to have_received(:copy!)
     end
 
     it "clones the source bare repo so the clone is pushable" do
@@ -86,7 +109,8 @@ RSpec.describe Apps::Lifecycle::Cloner do
         create(:lifecycle_op, app_record: source, status: :succeeded,
                params: { "image_ref" => "127.0.0.1:5000/wokku/my-app-one:adopt-1",
                          "formation_commands" => { "web" => "bundle exec puma" } })
-        expect(::Lifecycle::Ops).to receive(:converge!) do |a, image_ref:, formation_commands:|
+        expect(::Lifecycle::Ops).to receive(:converge!) do |a, image_ref:, formation_commands:, detect_volumes:|
+          expect(detect_volumes).to eq(false)
           expect(a.name).to eq("clone-adopt")
           expect(image_ref).to eq("127.0.0.1:5000/wokku/my-app-one:adopt-1")
           expect(formation_commands).to eq({ "web" => "bundle exec puma" })
