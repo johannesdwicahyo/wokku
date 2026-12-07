@@ -48,6 +48,18 @@ RSpec.describe Lifecycle::Ops do
       expect(params["tag_from_local"]).to eq(false)
     end
 
+    it "runs volume detection when the caller passes image_ref" do
+      allow(Apps::VolumeDetector).to receive(:call).and_return([])
+      described_class.converge!(app, image_ref: "r:1", wait: false)
+      expect(Apps::VolumeDetector).to have_received(:call).with(app, "r:1")
+    end
+
+    it "skips volume detection when image_ref came from fallbacks" do
+      allow(Apps::VolumeDetector).to receive(:call).and_return([])
+      described_class.converge!(app, wait: false)
+      expect(Apps::VolumeDetector).not_to have_received(:call)
+    end
+
     it "honors an explicit formation_commands override (adopt's dokku-argv snapshot)" do
       op = described_class.converge!(app, wait: false,
                                      formation_commands: { "web" => "uvicorn app.main:app --port 5000" })

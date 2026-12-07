@@ -58,6 +58,7 @@ module Lifecycle
 
     def self.converge!(app, image_ref: nil, formation: nil, restart: false, tag_from_local: false, wait: true,
                         timeout: 630, allow_empty: false, deploy: nil, formation_commands: nil)
+      explicit_image = image_ref.present?
       # A caller mid-deploy passes the in-flight deploy explicitly (it's still
       # :building, so the latest-succeeded fallback would run the PREVIOUS
       # deploy's Procfile commands — the exact word-split bug B5a fixes).
@@ -87,6 +88,7 @@ module Lifecycle
         formation_commands ||= live_commands
       end
       raise NotDeployed, "no image for #{app.name} — deploy first or pass tag_from_local" if image_ref.blank? && !tag_from_local
+      Apps::VolumeDetector.call(app, image_ref) if explicit_image && !tag_from_local
       # Adopt push target for the dokku-built local image (spec §3.6): same
       # registry/repo convention as Deploy#wokkud_image_ref, tagged with an
       # adopt timestamp instead of a deploy id since there's no Deploy row yet.
