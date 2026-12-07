@@ -39,6 +39,15 @@ module Apps
         find_volume(server, app_name, path, all: true)
       end
 
+      # Image id (sha256:…) of the newest RUNNING web task, nil when none runs.
+      # The recorded tag may have been pruned from the host while the task keeps
+      # running its image, so this is the inspectable source of truth.
+      def running_image(server, app_name)
+        name = newest_task(server, app_name, all: false)
+        return nil unless name
+        ssh(server).run_raw("docker inspect -f #{Shellwords.escape('{{.Image}}')} #{Shellwords.escape(name)}", timeout: 30).strip.presence
+      end
+
       def copy!(server, from:, to:)
         [ from, to ].each { |n| check_name!(n) }
         f, t = Shellwords.escape(from), Shellwords.escape(to)
@@ -92,15 +101,20 @@ module Apps
         { files: df, bytes: db }
       end
 
-      def find_volume(server, app_name, path, all:)
+      def newest_task(server, app_name, all:)
         s = ssh(server)
         prefix = "wokku-#{app_name}-web."
         ps = "docker ps#{' -a' if all} --filter #{Shellwords.escape("name=^#{prefix}")} " \
              "--format #{Shellwords.escape("{{.CreatedAt}}\t{{.Names}}")}"
         rows = s.run_raw(ps, timeout: 30).lines.map { |l| l.chomp.split("\t", 2) }
                 .select { |_, n| n.to_s.start_with?(prefix) }
-        name = rows.max_by(&:first)&.last
+        rows.max_by(&:first)&.last
+      end
+
+      def find_volume(server, app_name, path, all:)
+        name = newest_task(server, app_name, all: all)
         return nil unless name
+        s = ssh(server)
         s.run_raw("docker inspect -f #{Shellwords.escape(MOUNTS_FMT)} #{Shellwords.escape(name)}", timeout: 30)
           .lines.map { |l| l.chomp.split(" ", 3) }
           .find { |type, vol, dest| type == "volume" && dest == path && vol.to_s.match?(ANON_RE) }&.at(1)

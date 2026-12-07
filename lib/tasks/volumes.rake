@@ -27,14 +27,19 @@ module VolumesAdopt
     dry = ENV["DRY_RUN"] == "1"
     server = app.server
     ref = image_ref(app)
-    return puts("#{app.name}: no current image, skipped") if ref.blank?
 
     unless app.running? || app.stopped?
       return puts("#{app.name}: skipped (status #{app.status}; only running or stopped apps are adopted)")
     end
 
+    # The recorded tag may be pruned; a running task's image id is always on the host.
+    running = app.running? ? Apps::Volumes.running_image(server, app.name) : nil
+    inspect_ref = running || ref
+    return puts("#{app.name}: no current image, skipped") if inspect_ref.blank?
+    ref = running if ref.blank?
+
     cfg = begin
-      dry ? Apps::Volumes.image_config(server, ref, pull: false) : Apps::Volumes.image_config(server, ref)
+      dry ? Apps::Volumes.image_config(server, inspect_ref, pull: false) : Apps::Volumes.image_config(server, inspect_ref)
     rescue StandardError => e
       raise unless dry
       return puts("#{app.name} image not on host — dry run can't plan it (#{e.message})")

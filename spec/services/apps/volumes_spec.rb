@@ -64,6 +64,21 @@ RSpec.describe Apps::Volumes do
     end
   end
 
+  describe ".running_image" do
+    it "returns the image id of the newest running web task" do
+      expect(ssh).to receive(:run_raw).with(/docker ps --filter/, timeout: 30)
+        .and_return("2026-01-01\twokku-app-web.1.old\n2026-02-01\twokku-app-web.1.new\n")
+      expect(ssh).to receive(:run_raw).with(/docker inspect -f .*\.Image.* wokku-app-web\.1\.new\z/, timeout: 30)
+        .and_return("sha256:ec64cde74e95\n")
+      expect(described_class.running_image(server, "app")).to eq("sha256:ec64cde74e95")
+    end
+
+    it "returns nil when no task is running" do
+      allow(ssh).to receive(:run_raw).with(/docker ps /, timeout: 30).and_return("")
+      expect(described_class.running_image(server, "app")).to be_nil
+    end
+  end
+
   describe "volume lookup" do
     let(:mounts) { "volume wokku-app-data /data\nvolume #{anon} /data\nvolume #{anon.tr('a', 'b')} /other\nbind  /data\n" }
 
