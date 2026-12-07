@@ -63,6 +63,13 @@ module Apps
       added
     rescue => e
       cleanup(created)
+      # A rolled-back transaction keeps the new in-memory values; the caller's
+      # converge reads this same object, so restore it from the DB.
+      begin
+        @app.reload
+      rescue => re
+        Sentry.capture_exception(re, extra: { app: @app.name }) if defined?(Sentry)
+      end
       Rails.logger.warn("[VolumeDetector] #{@app.name}: #{e.class}: #{e.message}")
       Sentry.capture_exception(e, extra: { app: @app.name, image_ref: @image_ref }) if defined?(Sentry)
       []

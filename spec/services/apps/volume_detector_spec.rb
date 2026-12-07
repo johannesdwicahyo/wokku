@@ -147,4 +147,17 @@ RSpec.describe Apps::VolumeDetector do
     expect(Apps::Volumes).not_to have_received(:remove!)
     expect(app.reload.storage_mounts).to eq([])
   end
+
+  it "leaves the caller's in-memory record unchanged when saving fails" do
+    mounts_before = app.storage_mounts.dup
+    mfc_before = app.mounts_for_converge
+    allow(app).to receive(:update!).and_wrap_original do |m, attrs|
+      raise "boom" if attrs.key?(:volumes_checked_image)
+      m.call(attrs)
+    end
+    expect(described_class.call(app, "r:1")).to eq([])
+    expect(app.storage_mounts).to eq(mounts_before)
+    expect(app.mounts_for_converge).to eq(mfc_before)
+    expect(app.volumes_checked_image).to be_nil
+  end
 end
