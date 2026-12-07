@@ -14,6 +14,7 @@ RSpec.describe "wokku:volumes:adopt" do
     create(:deploy, app_record: app, status: :succeeded, builder: "wokkud")
     allow_any_instance_of(Deploy).to receive(:wokkud_image_ref).and_return(ref)
     allow(Apps::Volumes).to receive(:image_config).and_return({ volumes: [ "/data" ], workdir: "/app" })
+    allow(Apps::Volumes).to receive(:running_image).and_return(nil)
     allow(Apps::Volumes).to receive(:anonymous_source).and_return("a" * 64)
     allow(Apps::Volumes).to receive(:newest_task_volume).and_return(nil)
     allow(Apps::Volumes).to receive(:exists?).and_return(false)
@@ -54,6 +55,30 @@ RSpec.describe "wokku:volumes:adopt" do
     expect(out).to match(/prom01 \/data .*3 files 99 bytes/)
     expect(Lifecycle::Ops).to have_received(:converge!).twice
     expect(Lifecycle::Ops).to have_received(:converge!).with(app, formation: { "web" => 1 }, allow_empty: true, detect_volumes: false)
+  end
+
+  it "plans and inspects the running task's image when the recorded tag is gone, but records the ref" do
+    allow(Apps::Volumes).to receive(:running_image).and_return("sha256:ec64cde74e95")
+    run
+    expect(Apps::Volumes).to have_received(:image_config).with(app.server, "sha256:ec64cde74e95")
+    expect(app.reload.volumes_checked_image).to eq(ref)
+  end
+
+  it "stores the image id when there is no resolved ref, and skips when there is no image at all" do
+    allow(Lifecycle::Ops).to receive(:current_image_ref).and_return(nil)
+    allow(Apps::Volumes).to receive(:running_image).and_return("sha256:ec64cde74e95")
+    run
+    expect(app.reload.volumes_checked_image).to eq("sha256:ec64cde74e95")
+    allow(Apps::Volumes).to receive(:running_image).and_return(nil)
+    expect(run).to include("no current image")
+  end
+
+  it "uses the resolved ref for a stopped app" do
+    app.update!(status: :stopped)
+    allow(Apps::Volumes).to receive(:running_image).and_return("sha256:ec64cde74e95")
+    run
+    expect(Apps::Volumes).to have_received(:image_config).with(app.server, ref)
+    expect(Apps::Volumes).not_to have_received(:running_image)
   end
 
   it "leaves a stopped app stopped" do
