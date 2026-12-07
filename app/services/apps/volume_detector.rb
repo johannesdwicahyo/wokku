@@ -13,6 +13,7 @@ module Apps
 
     def call
       return [] if @image_ref == @app.volumes_checked_image
+      created = []
       server = @app.server
       cfg = Apps::Volumes.image_config(server, @image_ref)
       known = Array(@app.storage_mounts) + Array(@app.storage_mounts_ignored)
@@ -21,19 +22,47 @@ module Apps
         Apps::StoragePaths.error_for(@app, p, workdir: cfg[:workdir], custom: false).nil?
       end
       room = [ Apps::StoragePaths::MAX_FOLDERS - Array(@app.storage_mounts).size, 0 ].max
-      added = ok.first(room)
+      wanted = ok.first(room)
       skipped = bad + ok.drop(room)
+
+      # Resolve every source while the app is still running.
+      plan = wanted.filter_map do |path|
+        to = @app.volume_name_for(path)
+        source = Apps::Volumes.anonymous_source(server, @app.name, path)
+        exists = Apps::Volumes.exists?(server, to)
+        if source && exists
+          # An unverified leftover: never mount it, never overwrite it.
+          msg = "unverified leftover volume #{to} for #{@app.name} #{path}"
+          Rails.logger.warn("[VolumeDetector] #{msg}")
+          Sentry.capture_message(msg) if defined?(Sentry)
+          next
+        end
+        { path: path, to: to, source: source, copy: source.present? }
+      end
+      added = plan.map { |h| h[:path] }
       Rails.logger.info("[VolumeDetector] #{@app.name}: skipped #{skipped.join(', ')}") if skipped.any?
 
-      added.each { |path| copy_into_named(server, path) }
-      added.each { |path| @app.add_storage_folder!(path, source: "detected") }
-      if added.any?
-        team = @app.team
-        Activity.log(user: team&.owner, team: team, action: "app.storage.detected", target: @app, metadata: { paths: added })
+      if plan.any? { |h| h[:copy] }
+        # Consistent snapshot: stop the app first; the volumes outlive the tasks.
+        # The outer converge restarts it with the new mounts.
+        ::Lifecycle::Ops.converge!(@app, formation: ::Lifecycle::Ops.stop_formation(@app), allow_empty: true, detect_volumes: false)
+        plan.select { |h| h[:copy] }.each do |h|
+          created << h[:to]
+          Apps::Volumes.copy!(server, from: h[:source], to: h[:to])
+        end
       end
-      @app.update!(volumes_checked_image: @image_ref)
+
+      AppRecord.transaction do
+        added.each { |path| @app.add_storage_folder!(path, source: "detected") }
+        if added.any?
+          team = @app.team
+          Activity.log(user: team&.owner, team: team, action: "app.storage.detected", target: @app, metadata: { paths: added })
+        end
+        @app.update!(volumes_checked_image: @image_ref)
+      end
       added
     rescue => e
+      cleanup(created)
       Rails.logger.warn("[VolumeDetector] #{@app.name}: #{e.class}: #{e.message}")
       Sentry.capture_exception(e, extra: { app: @app.name, image_ref: @image_ref }) if defined?(Sentry)
       []
@@ -41,16 +70,13 @@ module Apps
 
     private
 
-    def copy_into_named(server, path)
-      source = Apps::Volumes.anonymous_source(server, @app.name, path)
-      to = @app.volume_name_for(path)
-      return if source.nil? || Apps::Volumes.exists?(server, to)
-      begin
-        Apps::Volumes.copy!(server, from: source, to: to)
-      rescue
-        # Remove the partial copy so the next converge doesn't mount it as complete.
-        Apps::Volumes.remove!(server, to)
-        raise
+    # Destinations this call created: remove all, best-effort, so a later
+    # converge never mounts a partial copy.
+    def cleanup(created)
+      created.each do |name|
+        Apps::Volumes.remove!(@app.server, name)
+      rescue => e
+        Sentry.capture_exception(e, extra: { app: @app.name, volume: name }) if defined?(Sentry)
       end
     end
   end

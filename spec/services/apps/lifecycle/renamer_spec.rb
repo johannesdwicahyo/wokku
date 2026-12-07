@@ -104,7 +104,8 @@ RSpec.describe Apps::Lifecycle::Renamer do
 
       described_class.new(app).call!("renamed-app")
 
-      expect(::Lifecycle::Ops).to have_received(:converge!) do |a, image_ref:|
+      expect(::Lifecycle::Ops).to have_received(:converge!) do |a, image_ref:, detect_volumes:|
+        expect(detect_volumes).to eq(false)
         expect(a.name).to eq("renamed-app")
         expect(a.swarm_port).to be_nil # fresh port — old web still publishes 20001
         expect(image_ref).to eq(image) # wokku/<old-name> repo, resolved pre-rename
@@ -119,7 +120,7 @@ RSpec.describe Apps::Lifecycle::Renamer do
       app.update!(status: :stopped)
       described_class.new(app).call!("renamed-app")
       expect(::Lifecycle::Ops).to have_received(:converge!)
-        .with(app, image_ref: image, formation: { "web" => 0 }, allow_empty: true)
+        .with(app, image_ref: image, formation: { "web" => 0 }, allow_empty: true, detect_volumes: false)
       expect(app.reload).to be_stopped
     end
 

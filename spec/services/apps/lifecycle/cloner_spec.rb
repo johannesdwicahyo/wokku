@@ -86,7 +86,8 @@ RSpec.describe Apps::Lifecycle::Cloner do
         create(:lifecycle_op, app_record: source, status: :succeeded,
                params: { "image_ref" => "127.0.0.1:5000/wokku/my-app-one:adopt-1",
                          "formation_commands" => { "web" => "bundle exec puma" } })
-        expect(::Lifecycle::Ops).to receive(:converge!) do |a, image_ref:, formation_commands:|
+        expect(::Lifecycle::Ops).to receive(:converge!) do |a, image_ref:, formation_commands:, detect_volumes:|
+          expect(detect_volumes).to eq(false)
           expect(a.name).to eq("clone-adopt")
           expect(image_ref).to eq("127.0.0.1:5000/wokku/my-app-one:adopt-1")
           expect(formation_commands).to eq({ "web" => "bundle exec puma" })

@@ -80,7 +80,7 @@ module Apps
           if image.blank?
             raise Apps::Lifecycle::Error.new("Source app has no deployable image — deploy #{@source.name} first or clone with skip_deploy", code: :invalid)
           end
-          ::Lifecycle::Ops.converge!(new_app, image_ref: image,
+          ::Lifecycle::Ops.converge!(new_app, image_ref: image, detect_volumes: false,
                                      formation_commands: ::Lifecycle::Ops.formation_commands_from(prev.params))
         end
       rescue Apps::Lifecycle::Error

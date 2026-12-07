@@ -54,6 +54,18 @@ RSpec.describe Lifecycle::Ops do
       expect(Apps::VolumeDetector).to have_received(:call).with(app, "r:1")
     end
 
+    it "skips volume detection for tag_from_local, detect_volumes: false, and rejected converges" do
+      allow(Apps::VolumeDetector).to receive(:call).and_return([])
+      described_class.converge!(app, image_ref: "r:1", tag_from_local: true, wait: false)
+      app.lifecycle_ops.destroy_all
+      described_class.converge!(app, image_ref: "r:1", detect_volumes: false, wait: false)
+      app.lifecycle_ops.destroy_all
+      allow_any_instance_of(AppRecord).to receive(:run_allowed?).and_return(false)
+      expect { described_class.converge!(app, image_ref: "r:1", wait: false) }
+        .to raise_error(Lifecycle::Ops::RunNotAllowed)
+      expect(Apps::VolumeDetector).not_to have_received(:call)
+    end
+
     it "skips volume detection when image_ref came from fallbacks" do
       allow(Apps::VolumeDetector).to receive(:call).and_return([])
       described_class.converge!(app, wait: false)

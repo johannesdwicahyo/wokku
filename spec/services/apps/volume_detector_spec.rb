@@ -11,6 +11,7 @@ RSpec.describe Apps::VolumeDetector do
     allow(Apps::Volumes).to receive(:exists?).and_return(false)
     allow(Apps::Volumes).to receive(:copy!).and_return({ files: 1, bytes: 1 })
     allow(Apps::Volumes).to receive(:remove!)
+    allow(Lifecycle::Ops).to receive(:converge!)
   end
 
   it "adds a detected folder, copies the anonymous volume first and records the image" do
@@ -41,7 +42,8 @@ RSpec.describe Apps::VolumeDetector do
     expect(Apps::Volumes).not_to have_received(:copy!)
   end
 
-  it "does not copy into an existing named volume nor remove it" do
+  it "adds an existing named volume without copying when no container runs" do
+    allow(Apps::Volumes).to receive(:anonymous_source).and_return(nil)
     allow(Apps::Volumes).to receive(:exists?).and_return(true)
     expect(described_class.call(app, "r:1")).to eq([ "/prometheus" ])
     expect(Apps::Volumes).not_to have_received(:copy!)
@@ -81,5 +83,68 @@ RSpec.describe Apps::VolumeDetector do
     app.reload
     expect(app.storage_mounts).to eq([])
     expect(app.volumes_checked_image).to be_nil
+  end
+
+  context "with several paths and failures" do
+    let(:cfg) { { volumes: [ "/a", "/b" ], workdir: "/app" } }
+
+    it "removes every created destination when a later copy fails" do
+      allow(Apps::Volumes).to receive(:copy!).with(anything, from: anon, to: "wokku-prom01-b").and_raise(Apps::Volumes::CopyMismatch)
+      expect(described_class.call(app, "r:1")).to eq([])
+      expect(Apps::Volumes).to have_received(:remove!).with(app.server, "wokku-prom01-a")
+      expect(Apps::Volumes).to have_received(:remove!).with(app.server, "wokku-prom01-b")
+      expect(app.reload.storage_mounts).to eq([])
+    end
+
+    it "keeps removing when one remove! raises, and still returns []" do
+      allow(Apps::Volumes).to receive(:copy!).with(anything, from: anon, to: "wokku-prom01-b").and_raise(Apps::Volumes::CopyMismatch)
+      allow(Apps::Volumes).to receive(:remove!).with(anything, "wokku-prom01-b").and_raise(Hosts::Ssh::CommandError.new("x"))
+      expect(described_class.call(app, "r:1")).to eq([])
+      expect(Apps::Volumes).to have_received(:remove!).with(app.server, "wokku-prom01-a")
+      expect(app.reload.storage_mounts).to eq([])
+    end
+
+    it "rolls back folders and removes created volumes when saving fails" do
+      allow(Activity).to receive(:log).and_raise(StandardError, "db")
+      expect(described_class.call(app, "r:1")).to eq([])
+      app.reload
+      expect(app.storage_mounts).to eq([])
+      expect(app.volumes_checked_image).to be_nil
+      expect(Apps::Volumes).to have_received(:remove!).with(app.server, "wokku-prom01-a")
+      expect(Apps::Volumes).to have_received(:remove!).with(app.server, "wokku-prom01-b")
+    end
+  end
+
+  it "stops the app (without detection) before copying" do
+    order = []
+    allow(Lifecycle::Ops).to receive(:converge!) { order << :stop }
+    allow(Apps::Volumes).to receive(:copy!) { order << :copy; { files: 1, bytes: 1 } }
+    described_class.call(app, "r:1")
+    expect(order).to eq([ :stop, :copy ])
+    expect(Lifecycle::Ops).to have_received(:converge!)
+      .with(app, formation: Lifecycle::Ops.stop_formation(app), allow_empty: true, detect_volumes: false)
+  end
+
+  it "does not stop the app when nothing needs copying" do
+    allow(Apps::Volumes).to receive(:anonymous_source).and_return(nil)
+    described_class.call(app, "r:1")
+    expect(Lifecycle::Ops).not_to have_received(:converge!)
+  end
+
+  it "copies nothing and saves nothing when the stop fails" do
+    allow(Lifecycle::Ops).to receive(:converge!).and_raise(Lifecycle::Ops::Timeout, "no")
+    expect(described_class.call(app, "r:1")).to eq([])
+    expect(Apps::Volumes).not_to have_received(:copy!)
+    expect(app.reload.storage_mounts).to eq([])
+    expect(app.volumes_checked_image).to be_nil
+  end
+
+  it "skips a path whose destination exists while an anonymous source exists" do
+    allow(Apps::Volumes).to receive(:exists?).and_return(true)
+    allow(Sentry).to receive(:capture_message)
+    expect(described_class.call(app, "r:1")).to eq([])
+    expect(Apps::Volumes).not_to have_received(:copy!)
+    expect(Apps::Volumes).not_to have_received(:remove!)
+    expect(app.reload.storage_mounts).to eq([])
   end
 end
