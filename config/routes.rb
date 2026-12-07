@@ -106,6 +106,8 @@ Rails.application.routes.draw do
         post :reveal
       end
       resource :resources, only: [ :show, :create, :update, :destroy ], controller: "resources"
+      # The path rides in the form body (it has slashes); the id is a fixed "folder".
+      resources :storage_folders, only: %i[create destroy]
       resource :scaling, only: [ :show, :update ], controller: "scaling" do
         post :change_tier
       end

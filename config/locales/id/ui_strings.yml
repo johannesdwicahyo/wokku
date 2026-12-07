@@ -4,6 +4,16 @@ id:
     apps:
       new_app: "App baru"
   resources:
+    data_folders:
+      title: "Folder data"
+      subtitle: "Folder yang datanya tetap ada setelah restart dan deploy."
+      confirm: "Lepas folder ini? Datanya tetap tersimpan sampai app dihapus."
+      added: "Ditambahkan. App akan restart untuk memasangnya."
+      detached: "Dilepas. Datanya tetap tersimpan sampai app dihapus."
+      add: "Tambah folder"
+      remove: "Lepas"
+      none: "Belum ada folder data."
+      placeholder: "/path/di/container"
     month: "bulan"
     addons_title: "Database"
     addons_sub: "Database, cache, dan layanan yang terpasang di app ini"

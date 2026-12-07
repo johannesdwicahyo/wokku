@@ -6,6 +6,16 @@ en:
     apps:
       new_app: "New app"
   resources:
+    data_folders:
+      title: "Data folders"
+      subtitle: "Folders that keep their data across restarts and deploys."
+      confirm: "Detach this folder? Its data is kept until the app is deleted."
+      added: "Added. The app restarts to mount it."
+      detached: "Detached. The data is kept until the app is deleted."
+      add: "Add folder"
+      remove: "Detach"
+      none: "No data folders yet."
+      placeholder: "/path/in/container"
     month: "month"
     addons_title: "Databases"
     addons_sub: "Databases, caches, and services attached to this app"
