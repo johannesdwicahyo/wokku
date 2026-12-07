@@ -4,6 +4,7 @@ module Apps
   # The one place that runs docker volume commands on an app's host over SSH.
   class Volumes
     class CopyMismatch < StandardError; end
+    class InUse < StandardError; end
 
     NAME_RE = /\A[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}\z/
     ANON_RE = /\A\h{64}\z/
@@ -18,12 +19,12 @@ module Apps
       # pull: false is for request paths (30 s proxy cap): one short inspect, no pull.
       def image_config(server, image_ref, pull: true)
         ref = Shellwords.escape(image_ref)
-        cmd = "docker image inspect -f #{Shellwords.escape("{{json .Config.Volumes}}|{{.Config.WorkingDir}}")} #{ref}"
+        cmd = "docker image inspect -f #{Shellwords.escape("{{json .Config.Volumes}}|{{.Config.WorkingDir}}")} -- #{ref}"
         out = begin
           ssh(server).run_raw(cmd, timeout: pull ? 30 : 8)
         rescue Hosts::Ssh::CommandError
           raise unless pull
-          ssh(server).run_raw("docker pull -q #{ref}", timeout: 600)
+          ssh(server).run_raw("docker pull -q -- #{ref}", timeout: 600)
           ssh(server).run_raw(cmd, timeout: 30)
         end
         json, workdir = out.strip.split("|", 2)
@@ -43,22 +44,36 @@ module Apps
         f, t = Shellwords.escape(from), Shellwords.escape(to)
         s = ssh(server)
         s.run_raw("docker volume create #{t}", timeout: 30)
-        s.run_raw("docker run --rm -v #{f}:/from:ro -v #{t}:/to alpine:3.20 sh -c " \
+        s.run_raw("docker run --rm --network none -v #{f}:/from:ro -v #{t}:/to alpine:3.20 sh -c " \
                   "#{Shellwords.escape("cp -a /from/. /to/ && #{MEASURE}")}", timeout: 3600)
           .then { |out| verify!(out) }
       end
 
-      def exists?(server, name)
+      def exists?(server, name, timeout: 30)
         check_name!(name)
-        ssh(server).run_raw("docker volume ls -q -f name=^#{Shellwords.escape(name)}$", timeout: 30)
+        ssh(server).run_raw("docker volume ls -q -f name=^#{Shellwords.escape(name)}$", timeout: timeout)
           .split("\n").map(&:strip).include?(name)
       end
 
+      # stack.remove returns before Swarm reaps the task containers, and
+      # `docker volume rm` refuses while any container (even exited) holds the
+      # volume — wait them out, or raise so the caller reports the leftover.
       def remove!(server, name)
         check_name!(name)
         return unless exists?(server, name)
-        ssh(server).run_raw("docker volume rm #{Shellwords.escape(name)}", timeout: 60)
+        s = ssh(server)
+        n = Shellwords.escape(name)
+        waited = 0
+        until s.run_raw("docker ps -aq --filter volume=#{n}", timeout: 30).strip.empty?
+          raise InUse, "volume #{name} still in use after #{in_use_wait}s" if waited >= in_use_wait
+          sleep in_use_poll_interval
+          waited += in_use_poll_interval
+        end
+        s.run_raw("docker volume rm #{n}", timeout: 60)
       end
+
+      def in_use_poll_interval = 3
+      def in_use_wait = 60
 
       private
 
@@ -71,9 +86,9 @@ module Apps
       def verify!(out)
         m = out.lines.map(&:split).to_h { |d, files, bytes| [ d, [ files.to_i, bytes.to_i ] ] }
         (sf, sb), (df, db) = m.fetch("from"), m.fetch("to")
+        # Exact: every caller copies from a stopped source.
         raise CopyMismatch, "file count #{sf} -> #{df}" if sf != df
-        tol_ok = sb.zero? ? db.zero? : (sb - db).abs <= sb * 0.01
-        raise CopyMismatch, "bytes #{sb} -> #{db}" unless tol_ok
+        raise CopyMismatch, "bytes #{sb} -> #{db}" if sb != db
         { files: df, bytes: db }
       end
 

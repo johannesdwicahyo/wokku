@@ -27,6 +27,16 @@ RSpec.describe Apps::Lifecycle::Renamer do
         .to raise_error(Apps::Lifecycle::Error, /taken/i)
     end
 
+    it "refuses with Lifecycle::Error (not a 500) when the new name's volumes clash with another app's" do
+      AppRecord.create!(name: "ghost-uoes", server: app.server, team: app.team, created_by_id: app.team.users.first.id,
+                        storage_mounts: [ "/var/lib/ghost/content" ])
+      app.update!(storage_mounts: [ "/uoes/var/lib/ghost/content" ])
+      old = app.name
+      expect { described_class.new(app).call!("ghost") }
+        .to raise_error(Apps::Lifecycle::Error, /conflicts with another app's volume/)
+      expect(app.reload.name).to eq(old)
+    end
+
     it "renames the AppRecord, the canonical Domain row, and reshuffles DNS — no Dokku involved" do
       old_name = app.name
       zone = Wokku.config.canonical_domain

@@ -21,14 +21,7 @@ module VolumesAdopt
     end
   end
 
-  # Mirrors Apps::Lifecycle::Renamer#current_image_ref.
-  def image_ref(app)
-    deploy = app.deploys.where(status: :succeeded).order(created_at: :desc).first
-    ref = deploy&.wokkud_image_ref if deploy&.builder == "wokkud"
-    ref || ::Lifecycle::Ops.image_ref_from(
-      app.lifecycle_ops.succeeded.where(kind: "stack.converge").order(:created_at).last&.params
-    )
-  end
+  def image_ref(app) = ::Lifecycle::Ops.current_image_ref(app)
 
   def adopt(app)
     dry = ENV["DRY_RUN"] == "1"

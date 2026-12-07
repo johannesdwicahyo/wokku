@@ -205,6 +205,19 @@ RSpec.describe BackupRetentionJob, type: :job do
       expect(Backup.exists?(fresh.id)).to be(true)
     end
   end
+  it "skips an orphan whose destination has no retention_days and keeps sweeping the rest (F9)" do
+    app = create(:app_record)
+    unbounded = create(:backup, :volume, app_record: app, status: "completed", created_at: 90.days.ago)
+    unbounded.backup_destination.update_column(:retention_days, nil)
+    expired = create(:backup, :volume, app_record: app, status: "completed", created_at: 31.days.ago)
+    Backup.where(id: [ unbounded.id, expired.id ]).update_all(app_record_id: nil)
+    deleted = []
+    allow_any_instance_of(described_class).to receive(:delete_backup) { |_j, b| deleted << b.id && b.destroy! }
+
+    expect { described_class.new.perform }.not_to raise_error
+    expect(deleted).to eq([ expired.id ])
+  end
+
   it "keeps only the newest free_cap backups of a shared database" do
     parent = create(:database_service, service_type: "postgres", tier_name: "basic", status: :running)
     db = create(:database_service, server: parent.server, service_type: "postgres", status: :running,

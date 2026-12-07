@@ -38,4 +38,72 @@ RSpec.describe AppRecord, "storage folders" do
     app.update!(storage_mounts: [ "/opt/data" ])
     expect(app.mounts_for_converge).to eq [ { "volume" => "wokku-hermes-opt-data", "path" => "/opt/data" } ]
   end
+
+  describe "normalize_storage_path (I4)" do
+    it "strips every trailing slash and keeps root" do
+      expect(described_class.normalize_storage_path("/app////")).to eq "/app"
+      expect(described_class.normalize_storage_path("/////")).to eq "/"
+      expect(described_class.normalize_storage_path(" /data/ ")).to eq "/data"
+      expect(described_class.normalize_storage_path("/data")).to eq "/data"
+    end
+
+    it "refuses the bypass paths on add" do
+      expect { app.add_storage_folder!("/app////", source: "custom") }.to raise_error(Apps::StoragePaths::Invalid, /hide the app's code/)
+      expect { app.add_storage_folder!("/////", source: "custom") }.to raise_error(Apps::StoragePaths::Invalid, /root/)
+      expect(app.reload.storage_mounts).to eq []
+    end
+
+    it "round-trips add and detach with trailing slashes" do
+      app.add_storage_folder!("/data//", source: "custom")
+      app.remove_storage_folder!("/data/")
+      expect(app.reload.storage_mounts_ignored).to eq [ "/data" ]
+    end
+  end
+
+  describe "locking (I3)" do
+    it "does not lose a concurrent add made through a stale copy" do
+      stale = AppRecord.find(app.id)
+      app.add_storage_folder!("/a", source: "custom")
+      stale.add_storage_folder!("/b", source: "detected")
+      expect(app.reload.storage_mounts).to eq [ "/a", "/b" ]
+      expect(app.storage_mount_sources).to eq("/a" => "custom", "/b" => "detected")
+    end
+
+    it "does not lose a concurrent add when a stale copy detaches" do
+      app.add_storage_folder!("/a", source: "custom")
+      stale = AppRecord.find(app.id)
+      app.add_storage_folder!("/b", source: "custom")
+      stale.remove_storage_folder!("/a")
+      expect(app.reload.storage_mounts).to eq [ "/b" ]
+      expect(app.storage_mounts_ignored).to eq [ "/a" ]
+    end
+  end
+
+  describe "cross-app volume clash validation (C1)" do
+    let!(:other) { create(:app_record, name: "foo-bar", server: app.server, storage_mounts: [ "/data" ]) }
+
+    it "refuses a create whose volume names another app's volume" do
+      clash = build(:app_record, name: "foo", server: app.server, storage_mounts: [ "/bar-data" ])
+      expect(clash).not_to be_valid
+      expect(clash.errors[:storage_mounts]).to include("conflicts with another app's volume")
+    end
+
+    it "checks ignored folders and other apps' ignored folders" do
+      other.update!(storage_mounts: [], storage_mounts_ignored: [ "/data" ])
+      expect(build(:app_record, name: "foo", server: app.server, storage_mounts_ignored: [ "/bar-data" ])).not_to be_valid
+    end
+
+    it "refuses a rename into a clash and allows another server" do
+      mine = create(:app_record, name: "zzz", server: app.server, storage_mounts: [ "/bar-data" ])
+      expect(mine.update(name: "foo")).to be false
+      expect(build(:app_record, name: "foo", server: create(:server), storage_mounts: [ "/bar-data" ])).to be_valid
+    end
+
+    it "surfaces the clash from add_storage_folder! as Invalid" do
+      mine = create(:app_record, name: "foo", server: app.server)
+      allow(Apps::StoragePaths).to receive(:error_for).and_return(nil)
+      expect { mine.add_storage_folder!("/bar-data", source: "custom") }
+        .to raise_error(Apps::StoragePaths::Invalid, "conflicts with another app's volume")
+    end
+  end
 end

@@ -47,6 +47,17 @@ RSpec.describe Apps::Volumes do
       expect(calls.join).not_to include("docker pull")
     end
 
+    it "ends options before the image ref in inspect and pull" do
+      calls = []
+      allow(ssh).to receive(:run_raw) do |cmd, **|
+        calls << cmd
+        raise Hosts::Ssh::CommandError.new("no", exit_code: 1, stderr: "") if calls.size == 1
+        "null|"
+      end
+      described_class.image_config(server, "-x:1")
+      expect(calls).to all(end_with(" -- -x:1"))
+    end
+
     it "uses a short inspect timeout" do
       expect(ssh).to receive(:run_raw).with(/docker image inspect/, timeout: 8).and_return("null|")
       described_class.image_config(server, "x:1", pull: false)
@@ -86,11 +97,16 @@ RSpec.describe Apps::Volumes do
       cmds
     end
 
-    it "creates, copies, measures and returns counts" do
-      cmds = stub_copy("10 1000", "10 1005")
-      expect(described_class.copy!(server, from: anon, to: "wokku-app-data")).to eq(files: 10, bytes: 1005)
+    it "creates, copies with no network, measures and returns counts" do
+      cmds = stub_copy("10 1000", "10 1000")
+      expect(described_class.copy!(server, from: anon, to: "wokku-app-data")).to eq(files: 10, bytes: 1000)
       expect(cmds[0]).to eq("docker volume create wokku-app-data")
-      expect(cmds[1]).to match(/docker run --rm -v #{anon}:\/from:ro -v wokku-app-data:\/to alpine:3.20 sh -c/)
+      expect(cmds[1]).to match(/docker run --rm --network none -v #{anon}:\/from:ro -v wokku-app-data:\/to alpine:3.20 sh -c/)
+    end
+
+    it "requires exact byte equality (every source is stopped)" do
+      stub_copy("10 1000", "10 1005")
+      expect { described_class.copy!(server, from: anon, to: "wokku-app-data") }.to raise_error(described_class::CopyMismatch, /bytes/)
     end
 
     it "raises on file count mismatch" do
@@ -98,7 +114,7 @@ RSpec.describe Apps::Volumes do
       expect { described_class.copy!(server, from: anon, to: "wokku-app-data") }.to raise_error(described_class::CopyMismatch)
     end
 
-    it "raises on byte drift over 1% and when empty source gets bytes" do
+    it "raises on byte drift and when empty source gets bytes" do
       stub_copy("10 1000", "10 1100")
       expect { described_class.copy!(server, from: anon, to: "wokku-app-data") }.to raise_error(described_class::CopyMismatch)
       stub_copy("0 0", "0 5")
@@ -112,10 +128,38 @@ RSpec.describe Apps::Volumes do
       expect { described_class.exists?(server, "") }.to raise_error(ArgumentError)
     end
 
-    it "removes only when present" do
+    it "removes only when present and no container references it" do
       allow(ssh).to receive(:run_raw).with(/volume ls/, timeout: 30).and_return("wokku-a-d\n")
+      allow(ssh).to receive(:run_raw).with("docker ps -aq --filter volume=wokku-a-d", timeout: 30).and_return("")
       expect(ssh).to receive(:run_raw).with("docker volume rm wokku-a-d", timeout: 60)
       described_class.remove!(server, "wokku-a-d")
+    end
+
+    it "waits for task containers to go before removing (I2a)" do
+      allow(described_class).to receive(:in_use_poll_interval).and_return(0.01)
+      allow(described_class).to receive(:sleep)
+      allow(ssh).to receive(:run_raw).with(/volume ls/, timeout: 30).and_return("wokku-a-d\n")
+      allow(ssh).to receive(:run_raw).with(/docker ps -aq --filter volume=wokku-a-d/, timeout: 30)
+        .and_return("abc123\n", "abc123\n", "")
+      expect(ssh).to receive(:run_raw).with("docker volume rm wokku-a-d", timeout: 60).ordered
+      described_class.remove!(server, "wokku-a-d")
+      expect(described_class).to have_received(:sleep).twice
+    end
+
+    it "raises InUse (and never rms) when containers outlive the cap" do
+      allow(described_class).to receive(:in_use_poll_interval).and_return(1)
+      allow(described_class).to receive(:in_use_wait).and_return(3)
+      allow(described_class).to receive(:sleep)
+      allow(ssh).to receive(:run_raw).with(/volume ls/, timeout: 30).and_return("wokku-a-d\n")
+      allow(ssh).to receive(:run_raw).with(/docker ps -aq/, timeout: 30).and_return("abc123\n")
+      expect(ssh).not_to receive(:run_raw).with(/volume rm/, anything)
+      expect { described_class.remove!(server, "wokku-a-d") }.to raise_error(described_class::InUse, /wokku-a-d/)
+      expect(described_class).to have_received(:sleep).exactly(3).times
+    end
+
+    it "takes a short timeout for exists?" do
+      expect(ssh).to receive(:run_raw).with(/volume ls/, timeout: 8).and_return("")
+      expect(described_class.exists?(server, "wokku-a-d", timeout: 8)).to be false
     end
 
     it "is a no-op when absent" do

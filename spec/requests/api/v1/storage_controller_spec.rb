@@ -18,7 +18,10 @@ RSpec.describe "API::V1::StorageController", type: :request do
     { "Authorization" => "Bearer #{api_v1_token_for(v)}" }
   end
 
-  before { allow(Apps::Volumes).to receive(:image_config).and_return({ volumes: [], workdir: nil }) }
+  before do
+    allow(Apps::Volumes).to receive(:image_config).and_return({ volumes: [], workdir: nil })
+    allow(Apps::Volumes).to receive(:exists?).and_return(false)
+  end
 
   it "returns 401 without token" do
     get api_v1_app_storage_path(app_record)
@@ -39,7 +42,7 @@ RSpec.describe "API::V1::StorageController", type: :request do
   describe "POST" do
     it "adds a folder, enqueues converge and tracks it" do
       expect { post api_v1_app_storage_path(app_record), params: { path: "/data" }, headers: headers }
-        .to have_enqueued_job(ApplyResourcesJob).with(app_record.id)
+        .to have_enqueued_job(ApplyStorageJob).with(app_record.id)
       expect(response).to have_http_status(:created)
       body = JSON.parse(response.body)
       expect(body["folder"]["path"]).to eq("/data")
@@ -61,6 +64,68 @@ RSpec.describe "API::V1::StorageController", type: :request do
       expect(Apps::Volumes).to have_received(:image_config).with(anything, "reg/img:1", pull: false)
       expect(response).to have_http_status(:unprocessable_entity)
       expect(JSON.parse(response.body)["error_code"]).to eq("storage_path_invalid")
+    end
+
+    it "refuses the trailing-slash bypass of the code-dir guard (I4)" do
+      post api_v1_app_storage_path(app_record), params: { path: "/app////" }, headers: headers
+      expect(response).to have_http_status(:unprocessable_entity)
+      post api_v1_app_storage_path(app_record), params: { path: "/////" }, headers: headers
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(app_record.reload.storage_mounts).to eq([])
+    end
+
+    context "when the volume name already exists on the host (I2c)" do
+      before { allow(Apps::Volumes).to receive(:exists?).and_return(true) }
+
+      it "refuses, with a short host check" do
+        post api_v1_app_storage_path(app_record), params: { path: "/data" }, headers: headers
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(JSON.parse(response.body)["error"]).to match(/already exists on the host/)
+        expect(Apps::Volumes).to have_received(:exists?).with(server, "wokku-myapp-data", timeout: 8)
+        expect(app_record.reload.storage_mounts).to eq([])
+      end
+
+      it "re-attaches the app's own detached folder" do
+        app_record.update!(storage_mounts_ignored: [ "/data" ])
+        post api_v1_app_storage_path(app_record), params: { path: "/data/" }, headers: headers
+        expect(response).to have_http_status(:created)
+        expect(app_record.reload.storage_mounts).to eq([ "/data" ])
+      end
+    end
+
+    it "refuses when the host check itself fails" do
+      allow(Apps::Volumes).to receive(:exists?).and_raise(Hosts::Ssh::ConnectionError)
+      post api_v1_app_storage_path(app_record), params: { path: "/data" }, headers: headers
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(JSON.parse(response.body)["error"]).to eq("Couldn't verify the volume on the host — try again")
+    end
+
+    context "when the path is one of the image's VOLUMEs (I5)" do
+      before do
+        allow(Lifecycle::Ops).to receive(:current_image_ref).and_return("reg/img:1")
+        allow(Apps::Volumes).to receive(:image_config).and_return({ volumes: [ "/var/lib/data/" ], workdir: nil })
+        app_record.update!(volumes_checked_image: "reg/img:1")
+      end
+
+      it "on a running app, re-runs detection (copy, then mount) instead of mounting an empty volume" do
+        expect { post api_v1_app_storage_path(app_record), params: { path: "/var/lib/data" }, headers: headers }
+          .to have_enqueued_job(ApplyStorageJob).with(app_record.id, detect: true)
+        expect(response).to have_http_status(:accepted)
+        expect(JSON.parse(response.body)["message"]).to eq(
+          "This folder already holds data from the image. Wokku will copy it into a persistent volume and restart the app."
+        )
+        app_record.reload
+        expect(app_record.storage_mounts).to eq([])
+        expect(app_record.volumes_checked_image).to be_nil
+      end
+
+      it "on a stopped app, refuses" do
+        app_record.update!(status: :stopped)
+        post api_v1_app_storage_path(app_record), params: { path: "/var/lib/data" }, headers: headers
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(JSON.parse(response.body)["error"]).to eq("Start or deploy the app first so its existing data can be moved into the folder.")
+        expect(app_record.reload.volumes_checked_image).to eq("reg/img:1")
+      end
     end
 
     it "rejects a viewer" do
@@ -88,7 +153,7 @@ RSpec.describe "API::V1::StorageController", type: :request do
     it "detaches a folder into ignored" do
       app_record.add_storage_folder!("/data", source: "detected")
       expect { delete api_v1_app_storage_path(app_record), params: { path: "/data" }, headers: headers }
-        .to have_enqueued_job(ApplyResourcesJob)
+        .to have_enqueued_job(ApplyStorageJob).with(app_record.id)
       expect(response).to have_http_status(:ok)
       expect(JSON.parse(response.body)["message"]).to eq("Detached. The data is kept until the app is deleted.")
       expect(app_record.reload.storage_mounts_ignored).to include("/data")

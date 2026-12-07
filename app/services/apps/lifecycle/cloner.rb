@@ -44,6 +44,9 @@ module Apps
           @source.env_vars.find_each do |ev|
             new_app.env_vars.create!(key: ev.key, value: ev.value)
           end
+        rescue ActiveRecord::RecordInvalid => e
+          # e.g. a copied folder whose volume name is another app's live data.
+          raise Apps::Lifecycle::Error.new("Clone refused: #{e.record.errors.full_messages.to_sentence}", code: :invalid)
         end
 
         clone_bare_repo(new_app)

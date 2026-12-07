@@ -9,6 +9,7 @@ module Apps
     def initialize(app, image_ref)
       @app = app
       @image_ref = image_ref
+      @plan = []
     end
 
     def call
@@ -26,12 +27,12 @@ module Apps
       skipped = bad + ok.drop(room)
 
       # Resolve every source while the app is still running.
-      plan = wanted.filter_map do |path|
+      plan = @plan = wanted.filter_map do |path|
         to = @app.volume_name_for(path)
         source = Apps::Volumes.anonymous_source(server, @app.name, path)
-        exists = Apps::Volumes.exists?(server, to)
-        if source && exists
-          # An unverified leftover: never mount it, never overwrite it.
+        if Apps::Volumes.exists?(server, to)
+          # An unverified leftover (e.g. a deleted app's that couldn't be
+          # removed): never mount it, never overwrite it — a human decides.
           msg = "unverified leftover volume #{to} for #{@app.name} #{path}"
           Rails.logger.warn("[VolumeDetector] #{msg}")
           Sentry.capture_message(msg) if defined?(Sentry)
@@ -71,11 +72,22 @@ module Apps
         Sentry.capture_exception(re, extra: { app: @app.name }) if defined?(Sentry)
       end
       Rails.logger.warn("[VolumeDetector] #{@app.name}: #{e.class}: #{e.message}")
-      Sentry.capture_exception(e, extra: { app: @app.name, image_ref: @image_ref }) if defined?(Sentry)
+      # The recovery handle: the anonymous volumes still hold the data.
+      sources = @plan.select { |h| h[:copy] }.to_h { |h| [ h[:path], h[:source] ] }
+      Sentry.capture_exception(e, extra: { app: @app.name, image_ref: @image_ref, sources: sources }) if defined?(Sentry)
+      log_failure(sources, e) if sources.any?
       []
     end
 
     private
+
+    def log_failure(sources, error)
+      team = @app.team
+      Activity.log(user: team&.owner, team: team, action: "app.storage.detect_failed", target: @app,
+                   metadata: { sources: sources, error: "#{error.class}: #{error.message}" })
+    rescue => e
+      Rails.logger.warn("[VolumeDetector] #{@app.name}: detect_failed not logged: #{e.message}")
+    end
 
     # Destinations this call created: remove all, best-effort, so a later
     # converge never mounts a partial copy.

@@ -59,7 +59,17 @@ module Apps
         stopped = swarm && @app.all_volume_names.any?
         moved = stopped ? move_volumes!(new_name, image_ref, idle) : []
 
-        rename_rows!(old_name, new_name)
+        begin
+          rename_rows!(old_name, new_name)
+        rescue ActiveRecord::RecordInvalid => e
+          # AppRecord's cross-app volume guard (move_volumes! checks it too, before any stop).
+          @app.reload
+          if stopped
+            drop_volumes(moved.map(&:last))
+            restore_old!(image_ref, idle)
+          end
+          raise Apps::Lifecycle::Error.new("Rename refused: #{e.record.errors.full_messages.to_sentence}", code: :invalid)
+        end
 
         if swarm
           begin
@@ -97,13 +107,7 @@ module Apps
       # wokkud-built Deploy, else the last succeeded stack.converge op's
       # persisted image_ref (adopted apps). Op params store the literal ref
       # string, so both paths yield a wokku/<old-name> ref that really exists.
-      def current_image_ref
-        deploy = @app.deploys.where(status: :succeeded).order(created_at: :desc).first
-        ref = deploy&.wokkud_image_ref if deploy&.builder == "wokkud"
-        ref || ::Lifecycle::Ops.image_ref_from(
-          @app.lifecycle_ops.succeeded.where(kind: "stack.converge").order(:created_at).last&.params
-        )
-      end
+      def current_image_ref = ::Lifecycle::Ops.current_image_ref(@app)
 
       # Returns [[old, new], ...] for the volumes copied. Any failure (or a
       # new name already on the host or claimed by another app — never merge
@@ -119,8 +123,7 @@ module Apps
         pairs = @app.all_volume_names.map { |old| [ old, "wokku-#{new_name}-#{old.delete_prefix(prefix)}" ] }
         # Same guard as Apps::StoragePaths: x's /bar/data renamed to foo is
         # wokku-foo-bar-data, which is app foo-bar's /data.
-        others = AppRecord.where(server_id: @app.server_id).where.not(id: @app.id).flat_map(&:all_volume_names)
-        clash = pairs.map(&:last) & others
+        clash = pairs.map(&:last) & AppRecord.volume_names_claimed_on(@app.server_id, except_id: @app.id)
         raise "volume #{clash.join(', ')} belongs to another app on this server" if clash.any?
         taken = pairs.map(&:last).select { |n| Apps::Volumes.exists?(server, n) }
         raise "volume #{taken.join(', ')} already exists on the host" if taken.any?

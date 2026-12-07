@@ -175,12 +175,24 @@ class AppRecord < ApplicationRecord
   # here covers the form, API, and console before validation runs.
   normalizes :enabled_shared_engines, with: ->(v) { Array(v).map { |e| e.to_s.strip }.reject(&:blank?) }
   validate :enabled_shared_engines_subset_of_known
+  validate :storage_volumes_unclaimed, if: -> {
+    will_save_change_to_storage_mounts? || will_save_change_to_storage_mounts_ignored? || will_save_change_to_name?
+  }
 
   def shared_engine_enabled?(engine)
     enabled_shared_engines.include?(engine.to_s)
   end
 
   private
+
+  # Never mount (or later delete) another app's data: covers the detector,
+  # customer adds, clone, template deploy and rename.
+  def storage_volumes_unclaimed
+    mine = all_volume_names
+    return if mine.empty? || server_id.nil?
+    return unless (mine & self.class.volume_names_claimed_on(server_id, except_id: id)).any?
+    errors.add(:storage_mounts, "conflicts with another app's volume")
+  end
 
   # Only NEWLY added entries must be known: an engine retired from the
   # offering (rabbitmq/meilisearch, 2026-10-05) may linger on old rows and
@@ -306,13 +318,22 @@ class AppRecord < ApplicationRecord
   end
 
   def self.normalize_storage_path(path)
-    path = path.to_s.strip
-    path == "/" ? path : path.chomp("/")
+    path.to_s.strip.sub(%r{/+\z}, "").presence || "/"
   end
 
-  def volume_name_for(path)
+  def self.volume_name(app_name, path)
     slug = path.to_s.gsub(%r{\A/|/\z}, "").gsub(%r{[^a-zA-Z0-9]+}, "-").presence || "data"
-    "wokku-#{name}-#{slug}"
+    "wokku-#{app_name}-#{slug}"
+  end
+
+  def volume_name_for(path) = self.class.volume_name(name, path)
+
+  # Every volume name (mounts + ignored) of the OTHER apps on server_id, in
+  # one query: wokku-x-bar-data is both x's /bar/data and x-bar's /data.
+  def self.volume_names_claimed_on(server_id, except_id: nil)
+    where(server_id: server_id).where.not(id: except_id)
+      .pluck(:name, :storage_mounts, :storage_mounts_ignored)
+      .flat_map { |n, m, i| (Array(m) | Array(i)).map { |p| volume_name(n, p) } }
   end
 
   def storage_folders
@@ -321,26 +342,34 @@ class AppRecord < ApplicationRecord
     end
   end
 
+  # Both run under a row lock and reload first: the detector holds its record
+  # through a minutes-long stop + copy while a customer may add/detach.
   def add_storage_folder!(path, source:)
     path = self.class.normalize_storage_path(path)
-    return path if Array(storage_mounts).include?(path)
-    reason = Apps::StoragePaths.error_for(self, path, custom: source == "custom")
-    raise Apps::StoragePaths::Invalid, reason if reason
-    update!(
-      storage_mounts: Array(storage_mounts) + [ path ],
-      storage_mounts_ignored: Array(storage_mounts_ignored) - [ path ],
-      storage_mount_sources: storage_mount_sources.merge(path => source)
-    )
+    with_lock do
+      next if Array(storage_mounts).include?(path)
+      reason = Apps::StoragePaths.error_for(self, path, custom: source == "custom")
+      raise Apps::StoragePaths::Invalid, reason if reason
+      update!(
+        storage_mounts: Array(storage_mounts) + [ path ],
+        storage_mounts_ignored: Array(storage_mounts_ignored) - [ path ],
+        storage_mount_sources: storage_mount_sources.merge(path => source)
+      )
+    end
     path
+  rescue ActiveRecord::RecordInvalid => e
+    raise Apps::StoragePaths::Invalid, e.record.errors[:storage_mounts].first || e.record.errors.full_messages.to_sentence
   end
 
   def remove_storage_folder!(path)
     path = self.class.normalize_storage_path(path)
-    raise Apps::StoragePaths::Invalid, "not a data folder" unless Array(storage_mounts).include?(path)
-    update!(
-      storage_mounts: Array(storage_mounts) - [ path ],
-      storage_mounts_ignored: Array(storage_mounts_ignored) | [ path ]
-    )
+    with_lock do
+      raise Apps::StoragePaths::Invalid, "not a data folder" unless Array(storage_mounts).include?(path)
+      update!(
+        storage_mounts: Array(storage_mounts) - [ path ],
+        storage_mounts_ignored: Array(storage_mounts_ignored) | [ path ]
+      )
+    end
   end
 
   def all_volume_names

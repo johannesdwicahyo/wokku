@@ -42,12 +42,29 @@ RSpec.describe Apps::VolumeDetector do
     expect(Apps::Volumes).not_to have_received(:copy!)
   end
 
-  it "adds an existing named volume without copying when no container runs" do
+  it "never adopts a leftover named volume when no container runs (I2b)" do
     allow(Apps::Volumes).to receive(:anonymous_source).and_return(nil)
     allow(Apps::Volumes).to receive(:exists?).and_return(true)
-    expect(described_class.call(app, "r:1")).to eq([ "/prometheus" ])
+    allow(Sentry).to receive(:capture_message)
+    expect(described_class.call(app, "r:1")).to eq([])
     expect(Apps::Volumes).not_to have_received(:copy!)
     expect(Apps::Volumes).not_to have_received(:remove!)
+    expect(app.reload.storage_mounts).to eq([])
+    expect(Sentry).to have_received(:capture_message).with(/leftover volume wokku-prom01-prometheus/)
+  end
+
+  it "records every planned source volume when the copy fails (I6)" do
+    allow(Apps::Volumes).to receive(:image_config).and_return(cfg.merge(volumes: [ "/prometheus", "/other" ]))
+    other = "cd" * 32
+    allow(Apps::Volumes).to receive(:anonymous_source).with(anything, "prom01", "/other").and_return(other)
+    allow(Apps::Volumes).to receive(:copy!).and_raise(Apps::Volumes::CopyMismatch, "bytes 1 -> 2")
+    allow(Sentry).to receive(:capture_exception)
+    expect(described_class.call(app, "r:1")).to eq([])
+    sources = { "/prometheus" => anon, "/other" => other }
+    expect(Sentry).to have_received(:capture_exception)
+      .with(instance_of(Apps::Volumes::CopyMismatch), extra: hash_including(sources: sources))
+    act = Activity.find_by(action: "app.storage.detect_failed")
+    expect(act.metadata).to include("sources" => sources, "error" => /bytes 1 -> 2/)
   end
 
   it "does nothing for an already-checked image" do

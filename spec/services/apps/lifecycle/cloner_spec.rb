@@ -16,6 +16,15 @@ RSpec.describe Apps::Lifecycle::Cloner do
         .to raise_error(Apps::Lifecycle::Error, /name/i)
     end
 
+    it "refuses (Lifecycle::Error, nothing created) a clone whose data folder is another app's live volume" do
+      AppRecord.create!(name: "ghost-uoes", server: source.server, team: source.team, created_by_id: user.id,
+                        storage_mounts: [ "/var/lib/ghost/content" ])
+      source.update!(storage_mounts: [ "/uoes/var/lib/ghost/content" ])
+      expect { described_class.new(source, user: user).call!("ghost", skip_deploy: true) }
+        .to raise_error(Apps::Lifecycle::Error, /conflicts with another app's volume/)
+        .and(not_change(AppRecord, :count))
+    end
+
     it "raises Apps::Lifecycle::Error if name is taken on the same server" do
       AppRecord.create!(name: "already-here", server: source.server, team: source.team, created_by_id: user.id)
       expect { described_class.new(source, user: user).call!("already-here", skip_deploy: true) }

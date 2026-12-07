@@ -11,6 +11,7 @@ en:
       subtitle: "Folders that keep their data across restarts and deploys."
       confirm: "Detach this folder? Its data is kept until the app is deleted."
       added: "Added. The app restarts to mount it."
+      copying: "This folder already holds data from the image. Wokku will copy it into a persistent volume and restart the app."
       detached: "Detached. The data is kept until the app is deleted."
       add: "Add folder"
       remove: "Detach"

@@ -9,6 +9,7 @@ id:
       subtitle: "Folder yang datanya tetap ada setelah restart dan deploy."
       confirm: "Lepas folder ini? Datanya tetap tersimpan sampai app dihapus."
       added: "Ditambahkan. App akan restart untuk memasangnya."
+      copying: "Folder ini sudah berisi data dari image. Wokku akan menyalinnya ke volume permanen lalu me-restart app."
       detached: "Dilepas. Datanya tetap tersimpan sampai app dihapus."
       add: "Tambah folder"
       remove: "Lepas"

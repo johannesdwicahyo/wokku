@@ -11,7 +11,8 @@ RSpec.describe "Dashboard::StorageFolders", type: :request do
   before do
     # Never pull an image inside a request; no deploy => no workdir lookup anyway.
     allow(Apps::Volumes).to receive(:image_config).and_return({ workdir: "/app" })
-    allow(ApplyResourcesJob).to receive(:perform_later)
+    allow(ApplyStorageJob).to receive(:perform_later)
+    allow(Apps::Volumes).to receive(:exists?).and_return(false)
   end
 
   context "as a member" do
@@ -22,7 +23,31 @@ RSpec.describe "Dashboard::StorageFolders", type: :request do
       expect(response).to redirect_to(dashboard_app_resources_path(app_record))
       expect(flash[:notice]).to eq("Added. The app restarts to mount it.")
       expect(app_record.reload.storage_mounts).to include("/data")
-      expect(ApplyResourcesJob).to have_received(:perform_later).with(app_record.id)
+      expect(ApplyStorageJob).to have_received(:perform_later).with(app_record.id)
+    end
+
+    it "alerts for a blank path" do
+      post base, params: { path: "  " }
+      expect(flash[:alert]).to eq("path is required")
+    end
+
+    it "refuses a volume name that already exists on the host (I2c)" do
+      allow(Apps::Volumes).to receive(:exists?).and_return(true)
+      post base, params: { path: "/data" }
+      expect(flash[:alert]).to match(/already exists on the host/)
+      expect(app_record.reload.storage_mounts).not_to include("/data")
+    end
+
+    it "copies an image VOLUME's data on a running app instead of mounting it empty (I5)" do
+      allow(Lifecycle::Ops).to receive(:current_image_ref).and_return("reg/img:1")
+      allow(Apps::Volumes).to receive(:image_config).and_return({ volumes: [ "/var/lib/data" ], workdir: nil })
+      app_record.update!(status: :running)
+      post base, params: { path: "/var/lib/data" }
+      expect(flash[:notice]).to eq(
+        "This folder already holds data from the image. Wokku will copy it into a persistent volume and restart the app."
+      )
+      expect(ApplyStorageJob).to have_received(:perform_later).with(app_record.id, detect: true)
+      expect(app_record.reload.storage_mounts).not_to include("/var/lib/data")
     end
 
     it "redirects with the Invalid message for a bad path" do
@@ -40,6 +65,7 @@ RSpec.describe "Dashboard::StorageFolders", type: :request do
       app_record.reload
       expect(app_record.storage_mounts).not_to include("/data")
       expect(app_record.storage_mounts_ignored).to include("/data")
+      expect(ApplyStorageJob).to have_received(:perform_later).with(app_record.id)
     end
 
     it "alerts when detaching something that is not a data folder" do

@@ -6,17 +6,10 @@ module Dashboard
 
     def create
       authorize @app, :update?
-      path = AppRecord.normalize_storage_path(params[:path])
-      raise ::Apps::StoragePaths::Invalid, "path is required" if path.blank?
-
-      workdir = image_workdir
-      if workdir && (reason = ::Apps::StoragePaths.error_for(@app, path, workdir: workdir, custom: true))
-        raise ::Apps::StoragePaths::Invalid, reason
-      end
-      @app.add_storage_folder!(path, source: "custom")
-      track("storage.added", target: @app, metadata: { path: path })
-      ApplyResourcesJob.perform_later(@app.id)
-      redirect_to dashboard_app_resources_path(@app), notice: t("resources.data_folders.added")
+      result = ::Apps::StoragePaths.add_custom!(@app, params[:path])
+      track("storage.added", target: @app, metadata: { path: AppRecord.normalize_storage_path(params[:path]) })
+      notice = t(result == :copying ? "resources.data_folders.copying" : "resources.data_folders.added")
+      redirect_to dashboard_app_resources_path(@app), notice: notice
     rescue ::Apps::StoragePaths::Invalid => e
       redirect_to dashboard_app_resources_path(@app), alert: e.message
     end
@@ -24,9 +17,8 @@ module Dashboard
     def destroy
       authorize @app, :update?
       path = AppRecord.normalize_storage_path(params[:path])
-      @app.remove_storage_folder!(path)
+      ::Apps::StoragePaths.remove_custom!(@app, path)
       track("storage.removed", target: @app, metadata: { path: path })
-      ApplyResourcesJob.perform_later(@app.id)
       redirect_to dashboard_app_resources_path(@app), notice: t("resources.data_folders.detached")
     rescue ::Apps::StoragePaths::Invalid => e
       redirect_to dashboard_app_resources_path(@app), alert: e.message
@@ -36,19 +28,6 @@ module Dashboard
 
     def set_app
       @app = policy_scope(AppRecord).find(params[:app_id])
-    end
-
-    # Best-effort, never pulls an image: mirrors Api::V1::StorageController.
-    def image_workdir
-      deploy = @app.deploys.where(status: :succeeded).order(created_at: :desc).first
-      ref = deploy&.wokkud_image_ref if deploy&.builder == "wokkud"
-      ref ||= ::Lifecycle::Ops.image_ref_from(
-        @app.lifecycle_ops.succeeded.where(kind: "stack.converge").order(:created_at).last&.params
-      )
-      return nil if ref.blank?
-      ::Apps::Volumes.image_config(@app.server, ref, pull: false)[:workdir]
-    rescue StandardError
-      nil
     end
   end
 end

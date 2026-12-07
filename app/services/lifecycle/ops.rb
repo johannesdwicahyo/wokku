@@ -228,6 +228,12 @@ module Lifecycle
       ref || image_ref_from(app.lifecycle_ops.succeeded.where(kind: "stack.converge").order(:created_at).last&.params)
     end
 
+    # The app's current image (rename, storage detection, the adopt task):
+    # the run_image_ref chain off the last succeeded deploy.
+    def self.current_image_ref(app)
+      run_image_ref(app, app.deploys.where(status: :succeeded).order(created_at: :desc).first)
+    end
+
     # `wokku run`. Assembly mirrors converge!: same image fallback chain, same
     # env, same bash -l wrap rule for wokkud-built (nixpacks) images, same
     # $VAR baking (job commands exec without a shell). Not interactive —
