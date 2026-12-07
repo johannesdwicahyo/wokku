@@ -1,0 +1,93 @@
+require "shellwords"
+
+module Apps
+  # The one place that runs docker volume commands on an app's host over SSH.
+  class Volumes
+    class CopyMismatch < StandardError; end
+
+    NAME_RE = /\A[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}\z/
+    ANON_RE = /\A\h{64}\z/
+    MOUNTS_FMT = %({{range .Mounts}}{{.Type}} {{.Name}} {{.Destination}}{{"\\n"}}{{end}})
+    # Measured inside the throwaway container: the SSH user may not read /var/lib/docker/volumes.
+    # busybox has no `du -b`, so sum `stat -c %s`.
+    MEASURE = 'for d in from to; do ' \
+              'echo "$d $(find /$d -type f | wc -l) $(find /$d -type f -exec stat -c %s {} + | awk \'{s+=$1} END{print s+0}\')"; ' \
+              "done"
+
+    class << self
+      def image_config(server, image_ref)
+        ref = Shellwords.escape(image_ref)
+        cmd = "docker image inspect -f #{Shellwords.escape("{{json .Config.Volumes}}|{{.Config.WorkingDir}}")} #{ref}"
+        out = begin
+          ssh(server).run_raw(cmd, timeout: 30)
+        rescue Hosts::Ssh::CommandError
+          ssh(server).run_raw("docker pull -q #{ref}", timeout: 600)
+          ssh(server).run_raw(cmd, timeout: 30)
+        end
+        json, workdir = out.strip.split("|", 2)
+        { volumes: (JSON.parse(json.to_s) || {}).keys, workdir: workdir.presence }
+      end
+
+      def anonymous_source(server, app_name, path)
+        find_volume(server, app_name, path, all: false)
+      end
+
+      def newest_task_volume(server, app_name, path)
+        find_volume(server, app_name, path, all: true)
+      end
+
+      def copy!(server, from:, to:)
+        [ from, to ].each { |n| check_name!(n) }
+        f, t = Shellwords.escape(from), Shellwords.escape(to)
+        s = ssh(server)
+        s.run_raw("docker volume create #{t}", timeout: 30)
+        s.run_raw("docker run --rm -v #{f}:/from:ro -v #{t}:/to alpine:3.20 sh -c " \
+                  "#{Shellwords.escape("cp -a /from/. /to/ && #{MEASURE}")}", timeout: 3600)
+          .then { |out| verify!(out) }
+      end
+
+      def exists?(server, name)
+        check_name!(name)
+        ssh(server).run_raw("docker volume ls -q -f name=^#{Shellwords.escape(name)}$", timeout: 30)
+          .split("\n").map(&:strip).include?(name)
+      end
+
+      def remove!(server, name)
+        check_name!(name)
+        return unless exists?(server, name)
+        ssh(server).run_raw("docker volume rm #{Shellwords.escape(name)}", timeout: 60)
+      end
+
+      private
+
+      def ssh(server) = Hosts::Ssh.new(server)
+
+      def check_name!(name)
+        raise ArgumentError, "invalid volume name: #{name.inspect}" unless name.to_s.match?(NAME_RE)
+      end
+
+      def verify!(out)
+        m = out.lines.map(&:split).to_h { |d, files, bytes| [ d, [ files.to_i, bytes.to_i ] ] }
+        (sf, sb), (df, db) = m.fetch("from"), m.fetch("to")
+        raise CopyMismatch, "file count #{sf} -> #{df}" if sf != df
+        tol_ok = sb.zero? ? db.zero? : (sb - db).abs <= sb * 0.01
+        raise CopyMismatch, "bytes #{sb} -> #{db}" unless tol_ok
+        { files: df, bytes: db }
+      end
+
+      def find_volume(server, app_name, path, all:)
+        s = ssh(server)
+        prefix = "wokku-#{app_name}-web."
+        ps = "docker ps#{' -a' if all} --filter #{Shellwords.escape("name=^#{prefix}")} " \
+             "--format #{Shellwords.escape("{{.CreatedAt}}\t{{.Names}}")}"
+        rows = s.run_raw(ps, timeout: 30).lines.map { |l| l.chomp.split("\t", 2) }
+                .select { |_, n| n.to_s.start_with?(prefix) }
+        name = rows.max_by(&:first)&.last
+        return nil unless name
+        s.run_raw("docker inspect -f #{Shellwords.escape(MOUNTS_FMT)} #{Shellwords.escape(name)}", timeout: 30)
+          .lines.map { |l| l.chomp.split(" ", 3) }
+          .find { |type, vol, dest| type == "volume" && dest == path && vol.to_s.match?(ANON_RE) }&.at(1)
+      end
+    end
+  end
+end
