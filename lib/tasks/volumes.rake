@@ -1,0 +1,102 @@
+# One-off: move apps off throwaway (anonymous) Docker volumes onto named data
+# folders. Run by hand:  DRY_RUN=1 bin/rails "wokku:volumes:adopt[prom01 ghost-uoes]"
+# Never touches the source volumes. FORCE=1 is required for ghost-87dk.
+module VolumesAdopt
+  FORCE_ONLY = %w[ghost-87dk].freeze
+
+  module_function
+
+  def run(names)
+    names.each do |name|
+      app = AppRecord.find_by(name: name)
+      if app.nil?
+        puts "#{name}: not found"
+      elsif FORCE_ONLY.include?(name) && ENV["FORCE"] != "1"
+        puts "#{name}: refused (founder decision; set FORCE=1 to include it)"
+      else
+        adopt(app)
+      end
+    rescue StandardError => e
+      puts "#{name}: FAILED #{e.class}: #{e.message}"
+    end
+  end
+
+  # Mirrors Apps::Lifecycle::Renamer#current_image_ref.
+  def image_ref(app)
+    deploy = app.deploys.where(status: :succeeded).order(created_at: :desc).first
+    ref = deploy&.wokkud_image_ref if deploy&.builder == "wokkud"
+    ref || ::Lifecycle::Ops.image_ref_from(
+      app.lifecycle_ops.succeeded.where(kind: "stack.converge").order(:created_at).last&.params
+    )
+  end
+
+  def adopt(app)
+    dry = ENV["DRY_RUN"] == "1"
+    server = app.server
+    ref = image_ref(app)
+    return puts("#{app.name}: no current image, skipped") if ref.blank?
+
+    cfg = Apps::Volumes.image_config(server, ref)
+    known = Array(app.storage_mounts) + Array(app.storage_mounts_ignored)
+    paths = cfg[:volumes].map { |p| AppRecord.normalize_storage_path(p) }.uniq - known
+    paths.select! { |p| Apps::StoragePaths.error_for(app, p, workdir: cfg[:workdir], custom: false).nil? }
+
+    plan = []
+    paths.each do |path|
+      to = app.volume_name_for(path)
+      if Apps::Volumes.exists?(server, to)
+        puts "#{app.name} #{path} #{to}: destination exists — skipped, needs a human"
+        next
+      end
+      from = Apps::Volumes.anonymous_source(server, app.name, path) || Apps::Volumes.newest_task_volume(server, app.name, path)
+      puts "#{app.name} #{path} #{from ? "#{from}→#{to}" : "no source, folder only (#{to})"}#{' (dry run)' if dry}"
+      plan << { path: path, from: from, to: to }
+    end
+    return puts("#{app.name}: nothing to do") if plan.empty?
+    return puts("#{app.name}: dry run, no changes") if dry
+
+    formation = ::Lifecycle::Ops.current_formation(app)
+    was_running = app.running? && formation["web"].to_i > 0
+    created = []
+    begin
+      if was_running && plan.any? { |h| h[:from] }
+        ::Lifecycle::Ops.converge!(app, formation: ::Lifecycle::Ops.stop_formation(app), allow_empty: true, detect_volumes: false)
+      end
+      plan.select { |h| h[:from] }.each do |h|
+        created << h[:to] # before copy!: it creates the destination first
+        r = Apps::Volumes.copy!(server, from: h[:from], to: h[:to])
+        puts "#{app.name} #{h[:path]} #{h[:from]}→#{h[:to]} #{r[:files]} files #{r[:bytes]} bytes"
+      end
+      AppRecord.transaction do
+        plan.each { |h| app.add_storage_folder!(h[:path], source: "detected") }
+        app.update!(volumes_checked_image: ref)
+      end
+    rescue StandardError => e
+      created.each do |n|
+        Apps::Volumes.remove!(server, n)
+      rescue StandardError => re
+        puts "#{app.name}: could not remove #{n}: #{re.message}"
+      end
+      app.reload
+      restart(app, formation) if was_running
+      return puts("#{app.name}: FAILED #{e.class}: #{e.message} (rolled back, nothing saved)")
+    end
+    restart(app, formation) if was_running
+    puts "#{app.name}: adopted #{plan.size} folder(s)#{was_running ? ', restarted' : ', left stopped'}"
+  end
+
+  def restart(app, formation)
+    ::Lifecycle::Ops.converge!(app, formation: formation, allow_empty: true, detect_volumes: false)
+  rescue StandardError => e
+    puts "#{app.name}: RESTART FAILED #{e.class}: #{e.message} — restart it by hand"
+  end
+end
+
+namespace :wokku do
+  namespace :volumes do
+    desc "Adopt throwaway volumes as data folders: wokku:volumes:adopt[app1 app2] (DRY_RUN=1, FORCE=1)"
+    task :adopt, [ :apps ] => :environment do |_, args|
+      VolumesAdopt.run(args[:apps].to_s.split)
+    end
+  end
+end
