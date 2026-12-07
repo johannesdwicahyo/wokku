@@ -134,6 +134,101 @@ RSpec.describe Apps::Destroyer do
     end
   end
 
+  describe "data volumes" do
+    let(:app_record) { create(:app_record, server: server, name: "foo", storage_mounts: [ "/data" ], storage_mounts_ignored: [ "/old" ]) }
+    let(:free_plan) { instance_double(Plan, free?: true) }
+    let(:paid_plan) { instance_double(Plan, free?: false) }
+
+    before do
+      allow(Apps::Volumes).to receive(:exists?).and_return(true)
+      allow(Apps::Volumes).to receive(:remove!)
+      allow(Sentry).to receive(:capture_exception)
+    end
+
+    it "removes exactly the app's own volume names (never a prefix match like wokku-foo-bar-data)" do
+      create(:app_record, server: server, name: "foo-bar", storage_mounts: [ "/data" ])
+      allow(app_record).to receive(:owner_plan).and_return(free_plan)
+
+      removed = []
+      allow(Apps::Volumes).to receive(:remove!) { |_s, n| removed << n }
+
+      described_class.call(app_record)
+
+      expect(removed).to contain_exactly("wokku-foo-data", "wokku-foo-old")
+      expect(Apps::Volumes).not_to have_received(:remove!).with(anything, "wokku-foo-bar-data")
+      expect(AppRecord.where(id: app_record.id)).not_to exist
+    end
+
+    it "skips volumes that are not on the host" do
+      allow(app_record).to receive(:owner_plan).and_return(free_plan)
+      allow(Apps::Volumes).to receive(:exists?).with(server, "wokku-foo-old").and_return(false)
+
+      described_class.call(app_record)
+
+      expect(Apps::Volumes).to have_received(:remove!).once.with(server, "wokku-foo-data")
+    end
+
+    it "a paid owner: backs up each volume before removing it, while the app row still exists" do
+      allow(app_record).to receive(:owner_plan).and_return(paid_plan)
+      calls = []
+      allow(VolumeBackupService).to receive(:new) do |app, path|
+        calls << [ :backup, path, AppRecord.exists?(app.id) ]
+        instance_double(VolumeBackupService, perform!: true)
+      end
+      allow(Apps::Volumes).to receive(:remove!) { |_s, n| calls << [ :remove, n ] }
+
+      described_class.call(app_record)
+
+      expect(calls).to eq([
+        [ :backup, "/var/lib/docker/volumes/wokku-foo-data/_data", true ], [ :remove, "wokku-foo-data" ],
+        [ :backup, "/var/lib/docker/volumes/wokku-foo-old/_data", true ], [ :remove, "wokku-foo-old" ]
+      ])
+    end
+
+    it "a failed backup keeps that volume, reports it, and carries on with the next" do
+      allow(app_record).to receive(:owner_plan).and_return(paid_plan)
+      bad = instance_double(VolumeBackupService)
+      allow(bad).to receive(:perform!).and_raise("r2 down")
+      allow(VolumeBackupService).to receive(:new).and_return(bad, instance_double(VolumeBackupService, perform!: true))
+
+      result = described_class.call(app_record)
+
+      expect(Apps::Volumes).not_to have_received(:remove!).with(server, "wokku-foo-data")
+      expect(Apps::Volumes).to have_received(:remove!).with(server, "wokku-foo-old")
+      expect(Sentry).to have_received(:capture_exception).once
+      expect(result.warnings.join).to include("wokku-foo-data")
+      expect(AppRecord.where(id: app_record.id)).not_to exist
+    end
+
+    it "free plans skip the backup" do
+      allow(app_record).to receive(:owner_plan).and_return(free_plan)
+      allow(VolumeBackupService).to receive(:new)
+
+      described_class.call(app_record)
+
+      expect(VolumeBackupService).not_to have_received(:new)
+    end
+
+    it "a failed remove is reported and the loop continues; the app is still deleted" do
+      allow(app_record).to receive(:owner_plan).and_return(free_plan)
+      allow(Apps::Volumes).to receive(:remove!).with(server, "wokku-foo-data").and_raise(Hosts::Ssh::CommandError, "in use")
+
+      described_class.call(app_record)
+
+      expect(Apps::Volumes).to have_received(:remove!).with(server, "wokku-foo-old")
+      expect(Sentry).to have_received(:capture_exception).once
+      expect(AppRecord.where(id: app_record.id)).not_to exist
+    end
+
+    it "never touches the host when the app has no data folders" do
+      plain = create(:app_record, server: server)
+
+      described_class.call(plain)
+
+      expect(Apps::Volumes).not_to have_received(:exists?)
+    end
+  end
+
   it "never references Dokku:: anywhere in the destroyer" do
     source = File.read(Wokku::Engine.root.join("app/services/apps/destroyer.rb"))
     expect(source).not_to match(/Dokku::/)

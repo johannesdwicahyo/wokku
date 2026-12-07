@@ -209,6 +209,7 @@ module ApiErrors
   # every service-error rescue site renders through the same typed shape.
   SERVICE_CODE_MAP = {
     dokku_error:         :dokku_command_failed,
+    volume_copy_failed:  :dokku_command_failed,
     container_not_found: :app_not_running,
     name_taken:          :already_exists,
     invalid_name:        :invalid_params,

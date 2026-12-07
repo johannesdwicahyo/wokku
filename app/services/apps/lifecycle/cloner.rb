@@ -34,6 +34,10 @@ module Apps
             created_by_id: @user.id,
             deploy_branch: @source.deploy_branch,
             container_port: @source.container_port,
+            # Folder lists only; the clone starts with empty volumes.
+            storage_mounts: @source.storage_mounts,
+            storage_mounts_ignored: @source.storage_mounts_ignored,
+            storage_mount_sources: @source.storage_mount_sources,
             wokkud_native: true, wokkud_routed: true,
             wokkud_git: true, wokkud_lifecycle: true
           )

@@ -161,6 +161,121 @@ RSpec.describe Apps::Lifecycle::Renamer do
       expect(app.reload.name).to eq("renamed-app")
     end
 
+    describe "data folders" do
+      let(:calls) { [] }
+      let(:converges) { calls.select { |c| c.first == :converge } }
+
+      before do
+        app.update!(name: "app-a", storage_mounts: [ "/data" ])
+        allow(::Lifecycle::Ops).to receive(:converge!) { |a, **kw| calls << [ :converge, a.name, kw ] }
+        allow(::Lifecycle::Ops).to receive(:remove!) { |a, **| calls << [ :stack_remove, a.name ] }
+        allow(Apps::Volumes).to receive(:exists?) { |_s, n| n.start_with?("wokku-app-a-") }
+        allow(Apps::Volumes).to receive(:copy!) do |_s, from:, to:|
+          calls << [ :copy, from, to ]
+          { files: 1, bytes: 1 }
+        end
+        allow(Apps::Volumes).to receive(:remove!) { |_s, n| calls << [ :vol_remove, n ] }
+        allow(Sentry).to receive(:capture_exception)
+      end
+
+      it "stops the old stack, copies each volume to the new name, converges, removes the old stack, then the old volumes" do
+        described_class.new(app).call!("app-b")
+
+        expect(calls).to eq([
+          [ :converge, "app-a", { formation: { "web" => 0 }, allow_empty: true, detect_volumes: false } ],
+          [ :copy, "wokku-app-a-data", "wokku-app-b-data" ],
+          [ :converge, "app-b", { image_ref: image, detect_volumes: false } ],
+          [ :stack_remove, "app-a" ],
+          [ :vol_remove, "wokku-app-a-data" ]
+        ])
+        expect(app.reload.name).to eq("app-b")
+      end
+
+      it "an idle app stays idle under its new name" do
+        app.update!(status: :sleeping)
+
+        described_class.new(app).call!("app-b")
+
+        expect(converges.last).to eq([ :converge, "app-b",
+          { image_ref: image, formation: { "web" => 0 }, allow_empty: true, detect_volumes: false } ])
+      end
+
+      it "a copy failure leaves the rows on the old name, drops the partial copy, restarts the old name and raises" do
+        allow(Apps::Volumes).to receive(:copy!).and_raise(Apps::Volumes::CopyMismatch, "file count 3 -> 2")
+
+        expect { described_class.new(app).call!("app-b") }
+          .to raise_error(Apps::Lifecycle::Error) { |e| expect(e.code).to eq(:volume_copy_failed) }
+
+        expect(app.reload.name).to eq("app-a")
+        expect(calls).to include([ :vol_remove, "wokku-app-b-data" ])
+        expect(calls).not_to include([ :vol_remove, "wokku-app-a-data" ])
+        expect(converges.last).to eq([ :converge, "app-a", { image_ref: image, detect_volumes: false } ])
+        expect(dns).not_to have_received(:create_app_record)
+      end
+
+      it "a copy failure on an idle app restores it idle, not running" do
+        app.update!(status: :stopped)
+        allow(Apps::Volumes).to receive(:copy!).and_raise(Hosts::Ssh::CommandError, "no space")
+
+        expect { described_class.new(app).call!("app-b") }.to raise_error(Apps::Lifecycle::Error)
+
+        expect(converges.last).to eq([ :converge, "app-a",
+          { image_ref: image, formation: { "web" => 0 }, allow_empty: true, detect_volumes: false } ])
+      end
+
+      it "aborts without copying or touching anything when a volume with the new name already exists" do
+        allow(Apps::Volumes).to receive(:exists?).and_return(true)
+
+        expect { described_class.new(app).call!("app-b") }
+          .to raise_error(Apps::Lifecycle::Error) { |e| expect(e.code).to eq(:volume_copy_failed) }
+
+        expect(Apps::Volumes).not_to have_received(:copy!)
+        expect(Apps::Volumes).not_to have_received(:remove!)
+        expect(app.reload.name).to eq("app-a")
+      end
+
+      it "a failed new-name converge keeps the old volumes, removes the new copies and brings the old name back" do
+        allow(::Lifecycle::Ops).to receive(:converge!) do |a, **kw|
+          calls << [ :converge, a.name, kw ]
+          raise ::Lifecycle::Ops::Timeout, "not finished" if a.name == "app-b"
+        end
+
+        expect { described_class.new(app).call!("app-b") }.to raise_error(Apps::Lifecycle::Error, /app unchanged/)
+
+        expect(app.reload.name).to eq("app-a")
+        expect(calls).not_to include([ :vol_remove, "wokku-app-a-data" ])
+        expect(calls).to include([ :vol_remove, "wokku-app-b-data" ])
+        expect(converges.last).to eq([ :converge, "app-a", { image_ref: image, detect_volumes: false } ])
+      end
+
+      it "an old-volume removal failure is reported but the rename succeeds" do
+        allow(Apps::Volumes).to receive(:remove!).and_raise(Hosts::Ssh::CommandError, "in use")
+
+        described_class.new(app).call!("app-b")
+
+        expect(app.reload.name).to eq("app-b")
+        expect(Sentry).to have_received(:capture_exception)
+      end
+
+      it "an app with no data folders makes no stop converge and no copy" do
+        app.update!(storage_mounts: [])
+
+        described_class.new(app).call!("app-b")
+
+        expect(converges.map { |c| c[1] }).to eq([ "app-b" ])
+        expect(Apps::Volumes).not_to have_received(:copy!)
+      end
+
+      it "a never-deployed app with folders makes no stop converge and no copy" do
+        app.lifecycle_ops.destroy_all
+
+        described_class.new(app).call!("app-b")
+
+        expect(converges).to be_empty
+        expect(Apps::Volumes).not_to have_received(:copy!)
+      end
+    end
+
     it "skips the swarm dance entirely for a flagged app that was never deployed (no image)" do
       app.lifecycle_ops.destroy_all
 

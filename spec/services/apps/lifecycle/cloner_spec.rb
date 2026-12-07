@@ -43,6 +43,20 @@ RSpec.describe Apps::Lifecycle::Cloner do
       expect(dns).to have_received(:create_app_record).with("clone-of-me", source.server.host)
     end
 
+    it "copies the data folder lists (not the data, not the checked image)" do
+      source.update!(storage_mounts: [ "/data" ], storage_mounts_ignored: [ "/tmp/cache" ],
+                     storage_mount_sources: { "/data" => "custom" }, volumes_checked_image: "img:1")
+      allow(Apps::Volumes).to receive(:copy!)
+
+      new_app = described_class.new(source, user: user).call!("clone-of-me", skip_deploy: true)
+
+      expect(new_app.storage_mounts).to eq([ "/data" ])
+      expect(new_app.storage_mounts_ignored).to eq([ "/tmp/cache" ])
+      expect(new_app.storage_mount_sources).to eq({ "/data" => "custom" })
+      expect(new_app.volumes_checked_image).to be_nil
+      expect(Apps::Volumes).not_to have_received(:copy!)
+    end
+
     it "clones the source bare repo so the clone is pushable" do
       src_repo = instance_double(Git::BareRepo, exists?: true, path: "/git/#{source.name}.git")
       dst_repo = instance_double(Git::BareRepo, path: "/git/clone-of-me.git")
