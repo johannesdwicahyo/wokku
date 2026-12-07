@@ -58,6 +58,7 @@ RSpec.describe "API::V1::StorageController", type: :request do
       allow(Lifecycle::Ops).to receive(:image_ref_from).and_return("reg/img:1")
       allow(Apps::Volumes).to receive(:image_config).and_return({ volumes: [], workdir: "/srv/code" })
       post api_v1_app_storage_path(app_record), params: { path: "/srv/code" }, headers: headers
+      expect(Apps::Volumes).to have_received(:image_config).with(anything, "reg/img:1", pull: false)
       expect(response).to have_http_status(:unprocessable_entity)
       expect(JSON.parse(response.body)["error_code"]).to eq("storage_path_invalid")
     end

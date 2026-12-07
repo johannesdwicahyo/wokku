@@ -35,6 +35,24 @@ RSpec.describe Apps::Volumes do
     end
   end
 
+  describe ".image_config pull: false" do
+    it "never pulls and raises the inspect error" do
+      calls = []
+      allow(ssh).to receive(:run_raw) do |cmd, **|
+        calls << cmd
+        raise Hosts::Ssh::CommandError.new("no", exit_code: 1, stderr: "")
+      end
+      expect { described_class.image_config(server, "x:1", pull: false) }.to raise_error(Hosts::Ssh::CommandError)
+      expect(calls.size).to eq(1)
+      expect(calls.join).not_to include("docker pull")
+    end
+
+    it "uses a short inspect timeout" do
+      expect(ssh).to receive(:run_raw).with(/docker image inspect/, timeout: 8).and_return("null|")
+      described_class.image_config(server, "x:1", pull: false)
+    end
+  end
+
   describe "volume lookup" do
     let(:mounts) { "volume wokku-app-data /data\nvolume #{anon} /data\nvolume #{anon.tr('a', 'b')} /other\nbind  /data\n" }
 

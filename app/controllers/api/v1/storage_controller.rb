@@ -64,7 +64,7 @@ module Api
           @app_record.lifecycle_ops.succeeded.where(kind: "stack.converge").order(:created_at).last&.params
         )
         return nil if ref.blank?
-        ::Apps::Volumes.image_config(@app_record.server, ref)[:workdir]
+        ::Apps::Volumes.image_config(@app_record.server, ref, pull: false)[:workdir]
       rescue StandardError
         nil
       end

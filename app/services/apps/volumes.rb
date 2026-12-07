@@ -15,12 +15,14 @@ module Apps
               "done"
 
     class << self
-      def image_config(server, image_ref)
+      # pull: false is for request paths (30 s proxy cap): one short inspect, no pull.
+      def image_config(server, image_ref, pull: true)
         ref = Shellwords.escape(image_ref)
         cmd = "docker image inspect -f #{Shellwords.escape("{{json .Config.Volumes}}|{{.Config.WorkingDir}}")} #{ref}"
         out = begin
-          ssh(server).run_raw(cmd, timeout: 30)
+          ssh(server).run_raw(cmd, timeout: pull ? 30 : 8)
         rescue Hosts::Ssh::CommandError
+          raise unless pull
           ssh(server).run_raw("docker pull -q #{ref}", timeout: 600)
           ssh(server).run_raw(cmd, timeout: 30)
         end
