@@ -38,6 +38,19 @@ RSpec.describe "API::V1::Logs::Ingest", type: :request do
       expect(Log.where(container: "#{app_record.name}.web.1").pluck(:line)).to include("binary out")
     end
 
+    it "drops image-scan container output (wokkud reads it directly; ~2.6M lines a night otherwise)" do
+      body = [
+        { ts: "2026-05-25T12:00:00Z", container: "wokku-trivy-scan-7e0b753d-8e2f-4cc8-be81-f920b67a560b", message: "{\"Results\": []}" },
+        { ts: "2026-05-25T12:00:01Z", container: "wokku-trivy-scan-x-web.1.ab12cd34", message: "an app named trivy-scan-x keeps its logs" },
+        { ts: "2026-05-25T12:00:02Z", container: "#{app_record.name}.web.1", message: "kept" }
+      ].map(&:to_json).join("\n")
+      expect {
+        post "/api/v1/logs/ingest", params: body, headers: headers
+      }.to change { Log.count }.by(2)
+      expect(JSON.parse(response.body)["ingested"]).to eq(2)
+      expect(Log.where("container LIKE 'wokku-trivy-scan-7e0b%'")).to be_empty
+    end
+
     it "maps wokkud Swarm task names to the app; datastores and infra stay unattributed" do
       body = [
         { ts: "2026-05-25T12:00:00Z", container: "wokku-#{app_record.name}-web.1.xi5r7cqjod", message: "web" },

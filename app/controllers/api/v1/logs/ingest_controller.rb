@@ -23,6 +23,10 @@ module Api
 
         MAX_LINES_PER_REQUEST = 1_000
         MAX_LINE_BYTES = 16_384 # 16 KB per line — trim anything bigger
+        # wokkud's image scanner (`wokku-trivy-scan-<uuid>`) prints its JSON
+        # report to stdout and reads it from `docker run` itself. Vector would
+        # also ship it here: ~2.6M orphan rows per nightly scan (2026-12-07).
+        SKIP_CONTAINER = /\A\/?wokku-trivy-scan-\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
 
         def create
           lines = parse_body
@@ -36,7 +40,7 @@ module Api
             # Postgres text can't hold NUL — one "\0" in an app's output made
             # insert_all raise and dropped the whole batch (2026-10-19).
             container = entry["container"].to_s.delete("\u0000")
-            next if container.blank?
+            next if container.blank? || container.match?(SKIP_CONTAINER)
 
             line_text = entry["message"].to_s.delete("\u0000")
             next if line_text.blank?
