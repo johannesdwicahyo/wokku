@@ -66,6 +66,15 @@ RSpec.describe DatabaseProvisioner do
           expect(described_class.ensure_params_for(db)[:image]).to eq("pgvector/pgvector:pg16")
         end
 
+        it "provision_existing! sends an explicit image: override to service.create" do
+          allow(Services::Ops).to receive(:issue_and_wait!).and_return(build_stubbed(:service_op, status: :succeeded))
+          db = create(:database_service, server: app.server, status: :creating)
+          described_class.new(app: nil, service_type: "postgres", tier: "basic", server: app.server, creator: nil)
+                         .provision_existing!(db, image: "postgres:15.2")
+          expect(Services::Ops).to have_received(:issue_and_wait!)
+            .with(service: db, kind: "service.create", params: hash_including(image: "postgres:15.2"))
+        end
+
         it "sends no extensions for stock postgres" do
           allow(Services::Ops).to receive(:issue_and_wait!).and_return(build_stubbed(:service_op, status: :succeeded))
           described_class.new(app: app, service_type: "postgres", tier: "mini").call

@@ -2,6 +2,10 @@
 # Indonesian visual audit).
 en:
   dashboard:
+    backups:
+      restore_copy: "Restore to a copy"
+    databases:
+      restore_copy_expires: "Expires in %{hours}h"
     recent_activity: "Recent activity"
     apps:
       new_app: "New app"

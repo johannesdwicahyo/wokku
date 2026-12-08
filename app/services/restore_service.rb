@@ -9,9 +9,12 @@ class RestoreService
     "redis" => "redis:import"
   }.freeze
 
-  def initialize(backup)
+  # target: restore into a different database (a restore copy) instead of the
+  # backup's own; the server follows the target, the dump still comes from
+  # the backup's destination.
+  def initialize(backup, target: nil)
     @backup = backup
-    @db = backup.database_service
+    @db = target || backup.database_service
     @server = @db.server
     @destination = backup.backup_destination
   end

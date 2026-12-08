@@ -256,6 +256,17 @@ RSpec.describe RestoreService do
         expect(result).to eq(true)
       end
 
+      it "imports into target: instead of the backup's own database" do
+        copy = DatabaseService.new(name: "pg-copy", service_type: "postgres", server: server,
+                                   wokkud_managed: true, dsn: "postgres://postgres:cp@dokku.postgres.pg-copy:5432/pg_copy")
+        allow(destination).to receive(:s3_presigned_url).and_return("https://r2.example/get")
+        expect(Services::Ops).to receive(:issue_and_wait!)
+          .with(service: copy, kind: "service.import", params: hash_including(database: "pg_copy", password: "cp", replace: true))
+          .and_return(build_stubbed(:service_op, status: :succeeded))
+
+        expect(described_class.new(backup, target: copy).perform!).to eq(true)
+      end
+
       context "with an encrypted (WKB1) backup" do
         let(:test_key) { OpenSSL::PKey::RSA.new(File.read(Rails.root.join("spec/fixtures/envelope/test_key.pem"))) }
         let(:backup) do

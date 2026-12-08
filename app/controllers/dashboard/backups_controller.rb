@@ -42,5 +42,17 @@ module Dashboard
       redirect_to dashboard_addon_backups_path(backup.database_service),
         notice: "Restore started. It runs in the background; the result shows in Activity."
     end
+
+    def restore_copy
+      backup = Backup.find(params[:id])
+      db = backup.database_service
+      authorize db, :update?
+
+      RestoreCopies::Creator.start!(backup, user: current_user)
+      redirect_to dashboard_addon_backups_path(db),
+        notice: "Restoring into a temporary copy. It appears as RESTORED_DATABASE_URL on #{db.app_records.first&.name} in a few minutes and is deleted after 24 hours."
+    rescue RestoreCopies::Refused => e
+      redirect_to dashboard_addon_backups_path(db), alert: e.message
+    end
   end
 end

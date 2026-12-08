@@ -128,6 +128,24 @@ Ask Claude: *"Restore my-db from backup BACKUP_ID"* (tool `wokku_restore_backup`
 
 Redis backups can't be restored from the dashboard. Download the backup and contact support.
 
+## Check a backup without touching your database
+
+**Restore to a copy** loads a backup into a temporary, separate database so you can look at the data without overwriting the live one. It is free. The copy is deleted after 24 hours.
+
+```bash
+wokku backups:restore my-db BACKUP_ID --to-copy
+```
+
+In a few minutes the copy shows up as `RESTORED_DATABASE_URL` on the app the database is attached to. Open a shell against it (single quotes, so your local shell doesn't expand the variable):
+
+```bash
+wokku run my-app -- psql '$RESTORED_DATABASE_URL'
+```
+
+You can also click **Restore to a copy** on the **Backups** tab, or `POST /api/v1/databases/my-db/backups/BACKUP_ID/restore_copy`.
+
+Limits: one copy at a time per database, backups over 10 GB can't be copied, and Redis can't be copied.
+
 ## Self-hosting
 
 Running Wokku on your own server? You choose where backups go (S3, R2, Backblaze B2 and other S3-compatible storage). See [Self-hosting](/docs/oss/overview).

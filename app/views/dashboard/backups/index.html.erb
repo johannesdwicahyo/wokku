@@ -81,6 +81,12 @@
                 <div class="flex items-center gap-2">
                   <%= render Atoms::ButtonComponent.new(variant: :ghost, size: :sm, href: download_dashboard_addon_backup_path(@database, backup)) do %>Download<% end %>
 
+                  <% unless @database.service_type == "redis" %>
+                    <%= button_to t("dashboard.backups.restore_copy"), restore_copy_dashboard_addon_backup_path(@database, backup),
+                          method: :post,
+                          class: "inline-flex items-center justify-center gap-2 font-semibold cursor-pointer rounded-md transition-colors bg-transparent text-ink-soft border border-transparent hover:bg-bg-deep px-3 py-1.5 text-xs" %>
+                  <% end %>
+
                   <%# Restore drawer — replaces the old confirm-delete modal so
                       destructive confirmations match the rest of the dashboard
                       (Phase 3 motion--drawer controller). Ghost recipe with the

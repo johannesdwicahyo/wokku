@@ -51,6 +51,21 @@ module Api
       rescue => e
         render_reported_error(:restore_failed, e)
       end
+
+      # Free, non-destructive: restore into a temporary copy (deleted after 24 h).
+      def restore_copy
+        db = policy_scope(DatabaseService).lookup!(params[:database_id])
+        authorize db, :update?
+        backup = db.backups.find(params[:id])
+
+        copy = RestoreCopies::Creator.start!(backup, user: current_user)
+        render json: {
+          copy: { id: copy.id, name: copy.name, status: copy.status },
+          message: "Restoring into a temporary copy. It appears as RESTORED_DATABASE_URL on #{db.app_records.first&.name} in a few minutes and is deleted after 24 hours."
+        }, status: :accepted
+      rescue RestoreCopies::Refused => e
+        render_api_error(:restore_copy_refused, message: e.message)
+      end
     end
   end
 end

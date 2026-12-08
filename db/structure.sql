@@ -397,7 +397,9 @@ CREATE TABLE public.database_services (
     dsn text,
     cpu numeric(4,2),
     memory_mb integer,
-    disk_gb integer
+    disk_gb integer,
+    restore_copy_expires_at timestamp(6) without time zone,
+    restore_copy_source_id uuid
 );
 
 
@@ -3017,6 +3019,20 @@ CREATE INDEX index_database_services_on_pending_destroy_at ON public.database_se
 
 
 --
+-- Name: index_database_services_on_restore_copy_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_database_services_on_restore_copy_expires_at ON public.database_services USING btree (restore_copy_expires_at);
+
+
+--
+-- Name: index_database_services_on_restore_copy_source_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_database_services_on_restore_copy_source_id ON public.database_services USING btree (restore_copy_source_id);
+
+
+--
 -- Name: index_database_services_on_server_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4896,6 +4912,7 @@ ALTER TABLE ONLY public.dyno_allocations
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261209000001'),
 ('20261208000001'),
 ('20261202000001'),
 ('20261201000002'),

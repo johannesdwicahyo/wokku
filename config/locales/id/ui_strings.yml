@@ -1,5 +1,9 @@
 id:
   dashboard:
+    backups:
+      restore_copy: "Pulihkan ke salinan"
+    databases:
+      restore_copy_expires: "Dihapus dalam %{hours} jam"
     recent_activity: "Aktivitas terbaru"
     apps:
       new_app: "App baru"

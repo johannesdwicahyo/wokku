@@ -138,6 +138,7 @@ Rails.application.routes.draw do
         member do
           get :download
           post :restore
+          post :restore_copy
         end
       end
     end
@@ -360,6 +361,7 @@ Rails.application.routes.draw do
           member do
             get :download
             post :restore
+            post :restore_copy
           end
         end
       end
