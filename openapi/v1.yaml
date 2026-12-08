@@ -2253,6 +2253,29 @@ paths:
                     format: uuid
                   name:
                     type: string
+        '202':
+          description: renaming in the background (app has data folders)
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - id
+                - name
+                - status
+                - message
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  name:
+                    type: string
+                  status:
+                    type: string
+                    enum:
+                    - renaming
+                  message:
+                    type: string
         '400':
           description: invalid name
           content:
