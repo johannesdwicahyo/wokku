@@ -62,5 +62,5 @@ Check `https://my-app.wokku.app`, then move your domain. See [Custom Domains](/d
 
 ## Gotchas
 
-- **Persistent disks** — there's no attached disk. Keep files in [object storage](/docs/databases/object-storage) or a database.
+- **Persistent disks** — use a [data folder](/docs/apps/data-folders) for files your app writes to disk, or [object storage](/docs/databases/object-storage) for uploads and shared files.
 - **Health check path** — set it under [Health Checks](/docs/monitoring/health-checks).

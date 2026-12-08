@@ -89,6 +89,16 @@ Mengembalikan URL download yang kedaluwarsa setelah 5 menit.
 Minta ke Claude: *"Kasih link download untuk backup terbaru my-db"* (tool `wokku_get_backup_download_url`).
 :::
 
+:::callout note
+Backup yang diunduh terenkripsi (file diawali `WKB1`, AES-256-GCM dengan kunci per-backup yang dipegang Wokku). Backup hanya bisa di-restore lewat Wokku (`wokku backups:restore`), bukan dengan `pg_restore` atau `psql`. Untuk salinan independen di luar platform, jalankan `pg_dump` lewat `wokku dev` (CLI 0.13.2+), yang menerowong `DATABASE_URL` secara read-only secara default:
+
+```bash
+wokku dev my-app -- sh -c 'pg_dump -Fc "$DATABASE_URL" > my-app.dump'
+```
+
+Gunakan versi `pg_dump` yang sama dengan versi mayor server atau lebih baru.
+:::
+
 ## Restore backup
 
 :::callout warning

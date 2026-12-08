@@ -61,7 +61,7 @@ Need it always on? Pick any preset or slider size.
 
 ## Disk
 
-If your app has a persistent volume, a **Volume disk** slider (0–100 GB) appears on the same page.
+If your app has a [data folder](/docs/apps/data-folders), a **Volume disk** slider (0–100 GB) appears on the same page.
 
 ## When a change is billed
 

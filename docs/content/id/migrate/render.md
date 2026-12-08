@@ -62,5 +62,5 @@ Cek `https://my-app.wokku.app`, lalu pindahkan domain kamu. Lihat [Custom Domain
 
 ## Hal yang perlu diperhatikan
 
-- **Persistent disk** — tidak ada disk yang terpasang. Simpan file di [object storage](/docs/databases/object-storage) atau database.
+- **Persistent disk** — gunakan [data folder](/docs/apps/data-folders) untuk file yang ditulis app ke disk, atau [object storage](/docs/databases/object-storage) untuk upload dan file bersama.
 - **Path health check** — atur di [Health Checks](/docs/monitoring/health-checks).
