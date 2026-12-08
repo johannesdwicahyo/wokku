@@ -56,4 +56,10 @@ RSpec.describe Apps::StoragePaths do
     other.update!(server: create(:server))
     expect(err("/bar-data")).to be_nil
   end
+
+  it "gives reasons in the request locale" do
+    expect(I18n.with_locale(:id) { err("data") }).to eq "harus berupa path absolut"
+    expect(I18n.with_locale(:id) { err("/etc") }).to eq "adalah folder sistem"
+    expect(err("data")).to eq "must be an absolute path"
+  end
 end

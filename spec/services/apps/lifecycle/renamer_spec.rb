@@ -9,6 +9,17 @@ RSpec.describe Apps::Lifecycle::Renamer do
     allow(dns).to receive(:delete_app_record)
   end
 
+  describe "#background?" do
+    it "is true only for a wokkud app with data folders (incl. detached ones)" do
+      app.update_columns(wokkud_lifecycle: true, storage_mounts: [], storage_mounts_ignored: [])
+      expect(described_class.new(app.reload)).not_to be_background
+      app.update_columns(storage_mounts_ignored: [ "/data" ])
+      expect(described_class.new(app.reload)).to be_background
+      app.update_columns(wokkud_lifecycle: false)
+      expect(described_class.new(app.reload)).not_to be_background
+    end
+  end
+
   describe "#call!" do
     it "returns the app unchanged when new_name equals current name" do
       result = described_class.new(app).call!(app.name)

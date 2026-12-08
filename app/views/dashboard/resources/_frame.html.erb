@@ -13,7 +13,7 @@
     <div class="px-6 py-3 flex items-center justify-between gap-3">
       <div class="min-w-0 flex items-center gap-2">
         <span class="font-mono text-xs text-ink truncate"><%= f[:path] %></span>
-        <span class="border border-line rounded-md px-2 py-0.5 text-[10px] uppercase tracking-widest text-dim"><%= f[:source] %></span>
+        <span class="border border-line rounded-md px-2 py-0.5 text-[10px] uppercase tracking-widest text-dim"><%= t("resources.data_folders.sources.#{f[:source]}", default: f[:source]) %></span>
       </div>
       <%= button_to t("resources.data_folders.remove"), dashboard_app_storage_folder_path(@app, "folder"),
             method: :delete, params: { path: f[:path] },

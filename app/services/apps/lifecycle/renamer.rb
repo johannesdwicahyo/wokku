@@ -28,10 +28,15 @@ module Apps
         @app = app
       end
 
-      def call!(new_name)
-        new_name = new_name.to_s.strip
-        return @app if new_name == @app.name
+      # Data folders are copied under a stopped stack — minutes, past the
+      # ~30 s proxy cap — so callers run those renames in RenameAppJob.
+      def background?
+        @app.wokkud_lifecycle? && @app.all_volume_names.any?
+      end
 
+      # The cheap checks, also run up front by a caller that queues the job.
+      def validate!(new_name)
+        new_name = new_name.to_s.strip
         unless new_name.match?(NAME_REGEX)
           raise Apps::Lifecycle::Error.new("Invalid app name (lowercase letters, digits, hyphens; 2-50 chars)", code: :invalid_name)
         end
@@ -39,6 +44,14 @@ module Apps
         if AppRecord.where(server_id: @app.server_id, name: new_name).where.not(id: @app.id).exists?
           raise Apps::Lifecycle::Error.new("Name already taken on this server", code: :name_taken)
         end
+        new_name
+      end
+
+      def call!(new_name)
+        new_name = new_name.to_s.strip
+        return @app if new_name == @app.name
+
+        validate!(new_name)
 
         old_name = @app.name
         old_port = @app.swarm_port

@@ -136,11 +136,9 @@ module Api
 
         # Name changes route through the same canonical service as #rename
         # (validation, host rename, bare-repo cleanup, DNS reshuffle).
-        if params[:name].present? && params[:name] != app.name
-          ::Apps::Lifecycle::Renamer.new(app).call!(params[:name].to_s)
-        end
+        queued = params[:name].present? && params[:name] != app.name && rename!(app, params[:name]).nil?
         app.update!(app_params)
-        render json: app_json(app)
+        render json: app_json(app), status: queued ? :accepted : :ok
       rescue ::Apps::Lifecycle::Error => e
         render_api_error(ApiErrors.from_service_code(e.code), message: e.message)
       end
@@ -283,7 +281,12 @@ module Api
         app = find_app
         authorize app, :update?
         old_name = app.name
-        new_app = ::Apps::Lifecycle::Renamer.new(app).call!(params[:name].to_s)
+        new_app = rename!(app, params[:name])
+        unless new_app
+          return render json: { id: app.id, name: params[:name].to_s.strip, status: "renaming",
+                                message: "Renaming. Data folders are copied first, so the app restarts in a few minutes." },
+                        status: :accepted
+        end
         Activity.log(user: current_user, team: app.team, action: "app.renamed", target: new_app,
                      metadata: { old_name: old_name, new_name: new_app.name })
         render json: { id: new_app.id, name: new_app.name }
@@ -347,6 +350,15 @@ module Api
       end
 
       private
+
+      # The renamed app, or nil when queued to RenameAppJob (data folders).
+      def rename!(app, new_name)
+        renamer = ::Apps::Lifecycle::Renamer.new(app)
+        return renamer.call!(new_name.to_s) unless renamer.background? && new_name.to_s.strip != app.name
+        name = renamer.validate!(new_name)
+        RenameAppJob.perform_later(app.id, name, current_user.id)
+        nil
+      end
 
       # Team-scoped lookup: another team's app is indistinguishable from a
       # missing one (404), never a 403 that confirms it exists.
