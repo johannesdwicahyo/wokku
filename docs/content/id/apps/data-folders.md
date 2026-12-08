@@ -4,17 +4,17 @@ summary: Simpan file di disk yang tetap ada setelah deploy, restart, dan wake de
 last_updated: 2026-12-08
 ---
 
-Data folder adalah folder di dalam container app Anda (misalnya `/app/uploads`) yang filenya tetap ada setelah redeploy, restart, dan wake. Folder ini adalah persistent volume yang hanya bisa di-mount oleh app Anda.
+Data folder adalah folder di dalam container app kamu (misalnya `/app/uploads`) yang filenya tetap ada setelah redeploy, restart, dan wake. Folder ini adalah persistent volume yang hanya bisa di-mount oleh app kamu.
 
 ## Bagaimana folder muncul
 
-**Otomatis.** Jika image Docker app Anda mendeklarasikan `VOLUME`, Wokku mendeteksinya pada deploy atau rollback berikutnya. Jika app sedang berjalan dan berisi data di path itu, Wokku menghentikannya sebentar, menyalin datanya ke folder baru, lalu menyalakannya lagi. Ini terjadi sekali per app.
+**Otomatis.** Jika image Docker app kamu mendeklarasikan `VOLUME`, Wokku mendeteksinya pada deploy atau rollback berikutnya. Jika app sedang berjalan dan berisi data di path itu, Wokku menghentikannya sebentar, menyalin datanya ke folder baru, lalu menyalakannya lagi. Ini terjadi sekali per app.
 
 **Manual.** Tambahkan path sendiri:
 
 :::tabs
 ::web-ui
-Buka app Anda → **Resources** → **Data folders**, isi path lalu tambahkan.
+Buka app kamu → **Resources** → **Data folders**, isi path lalu tambahkan.
 
 ::cli
 ```bash
@@ -39,14 +39,14 @@ curl -X DELETE "https://wokku.cloud/api/v1/apps/my-app/storage?path=/app/uploads
 ```
 :::
 
-Jika Anda menambahkan path yang sudah dipakai image Anda sebagai `VOLUME` dan app sedang berjalan, Wokku menyalin data yang ada terlebih dahulu lalu me-restart app. Jika app tidak berjalan, jalankan atau deploy dulu.
+Jika kamu menambahkan path yang sudah dipakai image kamu sebagai `VOLUME` dan app sedang berjalan, Wokku menyalin data yang ada terlebih dahulu lalu me-restart app. Jika app tidak berjalan, jalankan atau deploy dulu.
 
 ## Aturan path
 
 - Absolut, maksimal 255 karakter, tanpa `..`.
 - Bukan `/`, dan bukan di bawah `/proc`, `/sys`, `/dev`, `/etc`, atau `/run`.
 - Maksimal 5 folder per app.
-- Bukan folder kode app Anda (`/app`, `/usr/src/app`, `/var/www`, `/srv/app`, atau `WORKDIR` image). Volume di sana akan membekukan kode Anda pada deploy tersebut.
+- Bukan folder kode app kamu (`/app`, `/usr/src/app`, `/var/www`, `/srv/app`, atau `WORKDIR` image). Volume di sana akan membekukan kode kamu pada deploy tersebut.
 
 ## Menghapus folder
 
@@ -54,7 +54,7 @@ Menghapus folder hanya melepasnya. Datanya tetap ada sampai app dihapus. Menamba
 
 ## Disk dan harga
 
-Slider **Volume disk** di halaman Resources (0–100 GB) menentukan disk berbayar Anda dengan harga Rp1.500 per GB per bulan. Folder baru mulai dari 0 GB berbayar. Lihat [Resource & Ukuran](/docs/scaling/resources) dan [Harga](/docs/billing/pricing).
+Slider **Volume disk** di halaman Resources (0–100 GB) menentukan disk berbayar kamu dengan harga Rp1.500 per GB per bulan. Folder baru mulai dari 0 GB berbayar. Lihat [Resource & Ukuran](/docs/scaling/resources) dan [Harga](/docs/billing/pricing).
 
 ## Backup
 
