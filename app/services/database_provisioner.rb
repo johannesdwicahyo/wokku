@@ -275,8 +275,10 @@ class DatabaseProvisioner
 
   # Public entry for provisioning a row someone else already created
   # (CreateAddonJob) — same ops stanza as the fresh-create path.
-  def provision_existing!(db)
-    provision_dedicated_via_ops!(db, db.name)
+  # image: overrides the engine's default (restore copies boot the source's
+  # own image so the dump meets a compatible version).
+  def provision_existing!(db, image: nil)
+    provision_dedicated_via_ops!(db, db.name, image: image)
   end
 
   private
@@ -335,7 +337,7 @@ class DatabaseProvisioner
   # :link on this path) wires DATABASE_URL itself. Marks the row
   # wokkud_managed so tier changes / .destroy! route future operations on it
   # back through ops too.
-  def provision_dedicated_via_ops!(db, name)
+  def provision_dedicated_via_ops!(db, name, image: nil)
     # Record-first: linked BEFORE the (minutes-long) op, so a failed or
     # interrupted create stays reachable via app.database_services and app
     # deletion cleans it up instead of orphaning it (2026-11-04).
@@ -348,7 +350,7 @@ class DatabaseProvisioner
         service_type: @service_type,
         # B4 gate 5 friendly refusal lives in image_for; tier-spec images
         # (pgvector et al.) win over the stock DEFAULT_IMAGES entry.
-        image: self.class.image_for(db),
+        image: image || self.class.image_for(db),
         memory_mb: db.memory_mb || spec["memory_mb"].to_i,
         cpu: db.cpu&.to_f,
         max_connections: db.memory_mb ? db.max_connections_for_shape : spec["connections"].to_i,
