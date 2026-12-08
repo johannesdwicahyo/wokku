@@ -61,7 +61,7 @@ Butuh app yang selalu nyala? Pilih preset atau ukuran slider apa saja.
 
 ## Disk
 
-Kalau app kamu punya persistent volume, slider **Volume disk** (0–100 GB) muncul di halaman yang sama.
+Kalau app kamu punya [data folder](/docs/apps/data-folders), slider **Volume disk** (0–100 GB) muncul di halaman yang sama.
 
 ## Kapan perubahan ditagih
 

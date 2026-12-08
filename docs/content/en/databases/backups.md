@@ -89,6 +89,16 @@ Returns a download URL that expires after 5 minutes.
 Ask Claude: *"Give me a download link for the latest backup of my-db"* (tool `wokku_get_backup_download_url`).
 :::
 
+:::callout note
+Downloaded backups are encrypted (the file starts with `WKB1`, AES-256-GCM with a per-backup key held by Wokku). You can only restore one through Wokku (`wokku backups:restore`), not with `pg_restore` or `psql`. For an independent off-platform copy, run `pg_dump` through `wokku dev` (CLI 0.13.2+), which tunnels `DATABASE_URL` read-only by default:
+
+```bash
+wokku dev my-app -- sh -c 'pg_dump -Fc "$DATABASE_URL" > my-app.dump'
+```
+
+Use a `pg_dump` version that matches the server's major version or is newer.
+:::
+
 ## Restore a backup
 
 :::callout warning

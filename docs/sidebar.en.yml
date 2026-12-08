@@ -55,6 +55,8 @@
       path: apps/github-autodeploy
     - title: Environment Variables
       path: apps/config
+    - title: Data Folders
+      path: apps/data-folders
     - title: Restart / Stop / Start
       path: apps/lifecycle
     - title: Production Readiness
