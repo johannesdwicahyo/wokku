@@ -106,4 +106,29 @@ RSpec.describe AppRecord, "storage folders" do
         .to raise_error(Apps::StoragePaths::Invalid, "conflicts with another app's volume")
     end
   end
+
+  describe "wokkud infra volume names (Apps::Volumes::INFRA)" do
+    it "lists the wokkud-owned volumes" do
+      expect(Apps::Volumes::INFRA).to contain_exactly("wokku-buildkit-cache", "wokku-trivy-cache")
+    end
+
+    %w[buildkit trivy].each do |name|
+      it "refuses an app #{name} with folder /cache (would be wokku-#{name}-cache), whatever the host holds" do
+        spoof = build(:app_record, name: name, server: app.server, storage_mounts: [ "/cache" ])
+        expect(spoof).not_to be_valid
+        expect(spoof.errors[:storage_mounts]).to include("is reserved for a wokku system volume")
+      end
+    end
+
+    it "refuses it as an ignored folder too" do
+      expect(build(:app_record, name: "trivy", server: app.server, storage_mounts_ignored: [ "/cache" ])).not_to be_valid
+    end
+
+    it "surfaces it from add_storage_folder! as Invalid" do
+      mine = create(:app_record, name: "buildkit", server: app.server)
+      allow(Apps::StoragePaths).to receive(:error_for).and_return(nil)
+      expect { mine.add_storage_folder!("/cache", source: "custom") }
+        .to raise_error(Apps::StoragePaths::Invalid, "is reserved for a wokku system volume")
+    end
+  end
 end

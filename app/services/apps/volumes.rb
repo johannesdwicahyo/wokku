@@ -7,6 +7,12 @@ module Apps
     class InUse < StandardError; end
     class Claimed < StandardError; end
 
+    # wokkud-owned host volumes (wokkud/internal/builder/rootless.go,
+    # scanner/scanner.go). No app may name one (AppRecord validation): an app
+    # "buildkit" with /cache would otherwise create it first on a fresh or
+    # pruned host and wokkud would mount the customer's volume as shared infra.
+    INFRA = %w[wokku-buildkit-cache wokku-trivy-cache].freeze
+
     NAME_RE = /\A[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}\z/
     ANON_RE = /\A\h{64}\z/
     MOUNTS_FMT = %({{range .Mounts}}{{.Type}} {{.Name}} {{.Destination}}{{"\\n"}}{{end}})

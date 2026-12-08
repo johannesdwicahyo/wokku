@@ -30,6 +30,12 @@ RSpec.describe LeftoverVolumeAuditJob do
     expect(Apps::Volumes).not_to have_received(:remove!)
   end
 
+  it "excludes exactly Apps::Volumes::INFRA" do
+    host_volumes(server.id => Apps::Volumes::INFRA + %w[wokku-buildkit-cache2])
+    described_class.perform_now
+    expect(Sentry).to have_received(:capture_message).with(anything, hash_including(extra: { server.name => %w[wokku-buildkit-cache2] }))
+  end
+
   it "stays quiet when every wokku- volume is owned or infra" do
     host_volumes(server.id => %w[wokku-blog-data wokku-buildkit-cache], other.id => %w[wokku-shop-data wokku-trivy-cache])
     described_class.perform_now

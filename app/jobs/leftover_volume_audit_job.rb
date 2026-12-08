@@ -4,12 +4,9 @@
 class LeftoverVolumeAuditJob < ApplicationJob
   queue_as :default
 
-  # wokkud-owned volumes (wokkud/internal/builder/rootless.go, scanner/scanner.go).
-  INFRA = %w[wokku-buildkit-cache wokku-trivy-cache].freeze
-
   def perform
     leftovers = Server.find_each.each_with_object({}) do |server, found|
-      names = Apps::Volumes.wokku_volumes(server) - INFRA - AppRecord.volume_names_claimed_on(server.id)
+      names = Apps::Volumes.wokku_volumes(server) - Apps::Volumes::INFRA - AppRecord.volume_names_claimed_on(server.id)
       found[server.name] = names.sort if names.any?
     rescue StandardError => e
       Rails.logger.warn("LeftoverVolumeAuditJob: couldn't list volumes on #{server.name}: #{e.message}")
