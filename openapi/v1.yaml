@@ -3754,6 +3754,66 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/api/v1/databases/{database_id}/backups/{id}/restore_copy":
+    parameters:
+    - name: database_id
+      in: path
+      schema:
+        type: string
+      description: Database UUID or name
+      required: true
+    - name: id
+      in: path
+      schema:
+        type: string
+        format: uuid
+      required: true
+    post:
+      summary: Restore a backup into a temporary copy (deleted after 24 hours)
+      operationId: backups.restore_copy
+      tags:
+      - backups
+      security:
+      - bearer: []
+      responses:
+        '202':
+          description: copy is being created; it appears as RESTORED_DATABASE_URL
+            on the app
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - copy
+                - message
+                properties:
+                  copy:
+                    type: object
+                    required:
+                    - id
+                    - name
+                    - status
+                    properties:
+                      id:
+                        type: string
+                      name:
+                        type: string
+                      status:
+                        type: string
+                  message:
+                    type: string
+        '422':
+          description: backup cannot be restored to a copy (error_code restore_copy_refused)
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/api/v1/apps/{app_id}/config":
     parameters:
     - name: app_id
