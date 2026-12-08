@@ -25,28 +25,37 @@ module Apps
           raise Apps::Lifecycle::Error.new("Name already taken on this server", code: :name_taken)
         end
 
-        new_app = nil
-        ActiveRecord::Base.transaction do
-          new_app = AppRecord.create!(
-            name: new_name,
-            server: @source.server,
-            team: @source.team,
-            created_by_id: @user.id,
-            deploy_branch: @source.deploy_branch,
-            container_port: @source.container_port,
-            # Folder lists only; the clone starts with empty volumes.
-            storage_mounts: @source.storage_mounts,
-            storage_mounts_ignored: @source.storage_mounts_ignored,
-            storage_mount_sources: @source.storage_mount_sources,
-            wokkud_native: true, wokkud_routed: true,
-            wokkud_git: true, wokkud_lifecycle: true
-          )
-          @source.env_vars.find_each do |ev|
-            new_app.env_vars.create!(key: ev.key, value: ev.value)
+        new_app = AppRecord.new(
+          name: new_name,
+          server: @source.server,
+          team: @source.team,
+          created_by_id: @user.id,
+          deploy_branch: @source.deploy_branch,
+          container_port: @source.container_port,
+          # Folder lists only; the clone starts with empty volumes.
+          storage_mounts: @source.storage_mounts,
+          storage_mounts_ignored: @source.storage_mounts_ignored,
+          storage_mount_sources: @source.storage_mount_sources,
+          wokkud_native: true, wokkud_routed: true,
+          wokkud_git: true, wokkud_lifecycle: true
+        )
+        begin
+          new_app.validate!
+          # Before anything is created, skip_deploy or not: the clone's first
+          # converge (here or its first push) would mount a volume already on
+          # the host under the clone's name.
+          Apps::Volumes.ensure_unclaimed!(new_app) if new_app.all_volume_names.any?
+          ActiveRecord::Base.transaction do
+            new_app.save!
+            @source.env_vars.find_each do |ev|
+              new_app.env_vars.create!(key: ev.key, value: ev.value)
+            end
           end
         rescue ActiveRecord::RecordInvalid => e
           # e.g. a copied folder whose volume name is another app's live data.
           raise Apps::Lifecycle::Error.new("Clone refused: #{e.record.errors.full_messages.to_sentence}", code: :invalid)
+        rescue Apps::Volumes::Claimed => e
+          raise Apps::Lifecycle::Error.new("Clone refused: #{e.message}", code: :invalid)
         end
 
         clone_bare_repo(new_app)
