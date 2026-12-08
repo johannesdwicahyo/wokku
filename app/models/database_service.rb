@@ -12,6 +12,9 @@ class DatabaseService < ApplicationRecord
   DEDICATED_ENGINES   = %w[postgres mysql mariadb mongodb redis].freeze
   belongs_to :server
   belongs_to :creator, class_name: "User", foreign_key: :creator_id, optional: true
+  # Restore-to-copy: a temporary free copy of `restore_copy_source`. No FK;
+  # the source may be deleted before the copy expires.
+  belongs_to :restore_copy_source, class_name: "DatabaseService", optional: true
   belongs_to :parent_service, class_name: "DatabaseService", optional: true
   has_many :child_services, class_name: "DatabaseService", foreign_key: :parent_service_id, dependent: :restrict_with_exception
 
@@ -61,6 +64,18 @@ class DatabaseService < ApplicationRecord
 
   scope :shared_tenants, -> { where(shared: true) }
   scope :dedicated, -> { where(shared: false) }
+  scope :restore_copies, -> { where.not(restore_copy_source_id: nil) }
+
+  RESTORE_COPY_TTL = 24.hours
+  RESTORE_COPY_MAX_BYTES = 10.gigabytes
+
+  def restore_copy?
+    restore_copy_source_id.present?
+  end
+
+  def active_restore_copy
+    self.class.restore_copies.where(restore_copy_source_id: id, status: %i[creating running]).first
+  end
 
   # Retired engines: no NEW dedicated services; existing ones keep running,
   # billing, and backing up. Guarded on :create so every entry point
@@ -210,6 +225,7 @@ class DatabaseService < ApplicationRecord
   end
 
   def auto_backup?
+    return false if restore_copy?
     backup_policy[:auto_backup]
   end
 
@@ -246,6 +262,7 @@ class DatabaseService < ApplicationRecord
   # — the managed export is an async wokkud op that must be committed to be
   # claimable, and the data must still exist to be exported.
   def farewell_snapshot!
+    return if restore_copy?
     return unless backup_policy[:on_destroy_snapshot]
     return if backups_unsupported?
     return unless BackupSchedulerJob::BACKUPABLE_TYPES.include?(service_type)
