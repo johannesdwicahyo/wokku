@@ -109,7 +109,7 @@ class DatabaseProvisioner
     }
   end
 
-  def self.destroy!(database_service:)
+  def self.destroy!(database_service:, keep_row_on_timeout: false)
     # Farewell snapshot FIRST, outside any transaction and before any
     # teardown: the managed export is an async wokkud op (must be committed
     # to be claimable) and shared tenants' data must still exist when the
@@ -134,6 +134,11 @@ class DatabaseProvisioner
       Services::Ops.issue_and_wait!(service: database_service, kind: "service.destroy", params: { force: true })
     rescue Services::Ops::Failed, Services::Ops::Timeout => e
       Rails.logger.warn "Dedicated destroy (wokkud) failed (may already be gone): #{e.message}"
+      # The container may still exist: keep the row so a later sweep retries.
+      if keep_row_on_timeout && e.is_a?(Services::Ops::Timeout)
+        database_service.update_columns(status: DatabaseService.statuses[:error])
+        return
+      end
     end
     database_service.destroy
   end
@@ -277,8 +282,8 @@ class DatabaseProvisioner
   # (CreateAddonJob) — same ops stanza as the fresh-create path.
   # image: overrides the engine's default (restore copies boot the source's
   # own image so the dump meets a compatible version).
-  def provision_existing!(db, image: nil)
-    provision_dedicated_via_ops!(db, db.name, image: image)
+  def provision_existing!(db, image: nil, timeout: nil)
+    provision_dedicated_via_ops!(db, db.name, image: image, timeout: timeout)
   end
 
   private
@@ -337,7 +342,7 @@ class DatabaseProvisioner
   # :link on this path) wires DATABASE_URL itself. Marks the row
   # wokkud_managed so tier changes / .destroy! route future operations on it
   # back through ops too.
-  def provision_dedicated_via_ops!(db, name, image: nil)
+  def provision_dedicated_via_ops!(db, name, image: nil, timeout: nil)
     # Record-first: linked BEFORE the (minutes-long) op, so a failed or
     # interrupted create stays reachable via app.database_services and app
     # deletion cleans it up instead of orphaning it (2026-11-04).
@@ -346,6 +351,7 @@ class DatabaseProvisioner
     spec = db.service_tier&.spec || {}
     Services::Ops.issue_and_wait!(
       service: db, kind: "service.create",
+      **({ timeout: timeout } if timeout),
       params: {
         service_type: @service_type,
         # B4 gate 5 friendly refusal lives in image_for; tier-spec images

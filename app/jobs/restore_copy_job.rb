@@ -19,7 +19,7 @@ class RestoreCopyJob < ApplicationJob
       image = source_image(source)
       DatabaseProvisioner.new(app: nil, service_type: copy.service_type, tier: "basic",
                               server: copy.server, creator: user)
-                         .provision_existing!(copy, image: image)
+                         .provision_existing!(copy, image: image, timeout: DatabaseService::RESTORE_COPY_OP_TIMEOUT)
       RestoreService.new(backup, target: copy).perform!
       AppDatabase.create!(app_record: app, database_service: copy, alias_name: "RESTORED")
       Apps::EnvWriter.set(app, ENV_KEY => env_url(copy))
@@ -50,8 +50,14 @@ class RestoreCopyJob < ApplicationJob
   end
 
   def cleanup(copy, app)
+    destroy_timed_out = false
     begin
       Services::Ops.issue_and_wait!(service: copy, kind: "service.destroy", params: { force: true })
+    rescue Services::Ops::Timeout => e
+      # The container may still be alive: keep the row (error, no expiry) so
+      # the expiry sweep retries the destroy instead of orphaning it.
+      destroy_timed_out = true
+      Rails.logger.warn("RestoreCopyJob: wokkud destroy timed out for #{copy.id}: #{e.message}")
     rescue StandardError => e
       Rails.logger.warn("RestoreCopyJob: wokkud destroy failed (may never have been created): #{e.message}")
     end
@@ -61,7 +67,7 @@ class RestoreCopyJob < ApplicationJob
       row.destroy if row && mine.include?(row.value) # encrypted: compare in Ruby
     end
     copy.app_databases.destroy_all
-    copy.destroy
+    destroy_timed_out ? copy.update_columns(status: DatabaseService.statuses[:error]) : copy.destroy
   rescue => e
     Rails.logger.error("RestoreCopyJob: cleanup failed for #{copy.id}: #{e.message}")
   end

@@ -14,6 +14,7 @@ class RestoreService
   # the backup's destination.
   def initialize(backup, target: nil)
     @backup = backup
+    @target = target
     @db = target || backup.database_service
     @server = @db.server
     @destination = backup.backup_destination
@@ -85,7 +86,8 @@ class RestoreService
     Services::Ops.issue_and_wait!(
       service: managed_op_service,
       kind: "service.import",
-      params: managed_op_params(get_url)
+      params: managed_op_params(get_url),
+      **(@target ? { timeout: DatabaseService::RESTORE_COPY_OP_TIMEOUT } : {})
     )
     true
   end
@@ -97,7 +99,9 @@ class RestoreService
       password: dsn_password,
       presigned_get_url: url,
       dek: managed_dek,
-      replace: true # wokkud empties the target in the same transaction
+      # wokkud empties the target in the same transaction; a copy is fresh,
+      # and a shared-tenant dump's OWNER TO <role> would abort a replace import.
+      replace: @target.nil?
     }.compact
   end
 

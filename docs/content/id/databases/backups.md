@@ -136,10 +136,10 @@ Backup Redis tidak bisa di-restore dari dashboard. Download backup-nya lalu hubu
 wokku backups:restore my-db BACKUP_ID --to-copy
 ```
 
-Beberapa menit kemudian salinan muncul sebagai `RESTORED_DATABASE_URL` di app tempat database terpasang. Buka shell ke salinan itu (pakai tanda kutip tunggal supaya shell lokal kamu tidak mengembangkan variabelnya):
+Beberapa menit kemudian salinan muncul sebagai `RESTORED_DATABASE_URL` di app tempat database terpasang. Lihat tabelnya (seluruh perintah dalam satu string berkutip, supaya shell lokal kamu tidak mengembangkan variabelnya). Image app kamu perlu punya klien `psql` untuk ini:
 
 ```bash
-wokku run my-app -- psql '$RESTORED_DATABASE_URL'
+wokku run my-app -- 'psql "$RESTORED_DATABASE_URL" -c "\dt"'
 ```
 
 Kamu juga bisa klik **Pulihkan ke salinan** di tab **Backups**, atau `POST /api/v1/databases/my-db/backups/BACKUP_ID/restore_copy`.

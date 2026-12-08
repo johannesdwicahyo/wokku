@@ -170,6 +170,31 @@ RSpec.describe DatabaseProvisioner do
       }.to change { DatabaseService.exists?(db.id) }.from(true).to(false)
     end
 
+    it "keep_row_on_timeout: marks the row error and keeps it when the host destroy times out" do
+      db = create(:database_service, server: server, service_type: "postgres", shared: false)
+      allow(Services::Ops).to receive(:issue_and_wait!).and_raise(Services::Ops::Timeout, "slow")
+
+      described_class.destroy!(database_service: db, keep_row_on_timeout: true)
+      expect(db.reload.status).to eq("error")
+    end
+
+    it "keep_row_on_timeout: still removes the row on a non-timeout failure" do
+      db = create(:database_service, server: server, service_type: "postgres", shared: false)
+      allow(Services::Ops).to receive(:issue_and_wait!)
+        .and_raise(Services::Ops::Failed.new(build_stubbed(:service_op, status: :failed, error: "gone")))
+
+      described_class.destroy!(database_service: db, keep_row_on_timeout: true)
+      expect(DatabaseService.exists?(db.id)).to be(false)
+    end
+
+    it "by default removes the row even on a timeout (customer deletes)" do
+      db = create(:database_service, server: server, service_type: "postgres", shared: false)
+      allow(Services::Ops).to receive(:issue_and_wait!).and_raise(Services::Ops::Timeout, "slow")
+
+      described_class.destroy!(database_service: db)
+      expect(DatabaseService.exists?(db.id)).to be(false)
+    end
+
     it "swallows a dedicated destroy op failure and still removes the row" do
       db = create(:database_service, server: server, service_type: "postgres", shared: false)
       failed_op = build_stubbed(:service_op, status: :failed, error: "already gone")
