@@ -40,6 +40,7 @@ module Addons
       return :unsupported       unless SUPPORTED_ENGINES.include?(@engine)
       return :missing_server    if @app.server.nil?
       return :already_attached  if already_attached?
+      return :has_dedicated     if has_dedicated?
 
       provision!
       :provisioned
@@ -52,6 +53,13 @@ module Addons
       # :creating or :error row is a prior in-flight/failed attempt that a
       # retry must be allowed to resume — see #provision_generic!.
       @app.database_services.where(service_type: @engine, shared: true, status: :running).exists?
+    end
+
+    # An app upgraded to (or created with) a dedicated db of this engine
+    # keeps the engine in enabled_shared_engines; provisioning a shared
+    # tenant again would only fail and leave :error rows (gymloka 12-06).
+    def has_dedicated?
+      @app.database_services.where(service_type: @engine, shared: false).where.not(status: :error).exists?
     end
 
     def provision!

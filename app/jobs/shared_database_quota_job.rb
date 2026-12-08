@@ -15,7 +15,10 @@ class SharedDatabaseQuotaJob < ApplicationJob
   def perform
     Server.find_each do |server|
       DatabaseService::SHARED_ENGINES.each do |engine|
-        tenants = DatabaseService.where(server: server, shared: true, service_type: engine)
+        # Only tenants whose db exists: wokkud fails the WHOLE op on one
+        # missing db, so a single :error/:creating row stopped every tenant's
+        # check (gymloka, 12-06 → 12-08).
+        tenants = DatabaseService.where(server: server, shared: true, service_type: engine, status: %i[running stopped pending_destroy])
         parent  = tenants.first&.parent_service
         next unless parent
 

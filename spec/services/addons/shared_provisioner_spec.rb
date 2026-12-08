@@ -72,6 +72,18 @@ RSpec.describe Addons::SharedProvisioner do
       expect(service.call).to eq(:already_attached)
     end
 
+    it "returns :has_dedicated when the app already uses a dedicated db of that engine" do
+      # 2026-12-06 gymloka: after a shared→dedicated upgrade every deploy
+      # re-ran this and left :error shared rows that broke the quota sweep.
+      DatabaseService.create!(
+        name: "#{app.name}-postgres-dedicated", service_type: "postgres", server: server,
+        status: :running, tier_name: "basic", shared: false, creator: user
+      ).app_databases.create!(app_record: app, alias_name: "DATABASE")
+
+      expect(DatabaseProvisioner).not_to receive(:new)
+      expect { expect(service.call).to eq(:has_dedicated) }.not_to change(DatabaseService, :count)
+    end
+
     it "delegates to DatabaseProvisioner with shared tier when none attached" do
       provisioner = instance_double(DatabaseProvisioner)
       expect(DatabaseProvisioner).to receive(:new).with(
