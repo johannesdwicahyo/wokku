@@ -94,7 +94,7 @@ RSpec.describe "Dashboard::StorageFolders", type: :request do
       app_record.update!(storage_mounts: [])
       app_record.add_storage_folder!("/var/lib/thing", source: "detected")
       get dashboard_app_resources_path(app_record, deferred: 1)
-      expect(response.body).to include("Data folders").and include("/var/lib/thing").and include("detected")
+      expect(response.body).to include("Data folders").and include("/var/lib/thing").and include("from image")
       expect(response.body).to include("Volume disk")
       expect(response.body).to include("Detach this folder?")
     end

@@ -39,6 +39,9 @@ RSpec.describe "Rack::Attack device throttles", type: :request do
     end
 
     it "blocks the 31st poll within the minute" do
+      # Pinned mid-minute: 31 real-time requests can straddle a period
+      # boundary and reset the counter (flaked in engine CI 12-08).
+      travel_to(Time.utc(2026, 12, 1, 13, 0, 30))
       30.times do
         post api_v1_auth_device_token_path, params: { device_code: "unknown" }, env: { "REMOTE_ADDR" => "10.10.0.4" }
       end
