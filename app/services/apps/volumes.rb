@@ -5,6 +5,13 @@ module Apps
   class Volumes
     class CopyMismatch < StandardError; end
     class InUse < StandardError; end
+    class Claimed < StandardError; end
+
+    # wokkud-owned host volumes (wokkud/internal/builder/rootless.go,
+    # scanner/scanner.go). No app may name one (AppRecord validation): an app
+    # "buildkit" with /cache would otherwise create it first on a fresh or
+    # pruned host and wokkud would mount the customer's volume as shared infra.
+    INFRA = %w[wokku-buildkit-cache wokku-trivy-cache].freeze
 
     NAME_RE = /\A[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}\z/
     ANON_RE = /\A\h{64}\z/
@@ -62,6 +69,29 @@ module Apps
         check_name!(name)
         ssh(server).run_raw("docker volume ls -q -f name=^#{Shellwords.escape(name)}$", timeout: timeout)
           .split("\n").map(&:strip).include?(name)
+      end
+
+      # For writers that set storage_mounts directly (template deploy, clone):
+      # call before saving the folders, so a refused app never records (and on
+      # delete never removes) the foreign volume. Volumes are keyed by app name
+      # and names are reused, so one already on the host is a leftover of a
+      # deleted app or an infra volume (wokku-buildkit-cache) — Swarm would
+      # mount it as-is. Fails closed when the host can't answer.
+      def ensure_unclaimed!(app)
+        app.all_volume_names.each do |name|
+          taken = begin
+            exists?(app.server, name, timeout: 8)
+          rescue StandardError => e
+            raise Claimed, "couldn't verify volume #{name} on the host (#{e.message}); refusing to mount it"
+          end
+          raise Claimed, "volume #{name} already exists on the host (a leftover or infra volume); refusing to mount it" if taken
+        end
+      end
+
+      # Every wokku-* volume on the host (the filter is a regex; start_with? makes it exact).
+      def wokku_volumes(server)
+        ssh(server).run_raw("docker volume ls -q --filter 'name=^wokku-'", timeout: 30)
+          .split("\n").map(&:strip).select { |n| n.start_with?("wokku-") }
       end
 
       # stack.remove returns before Swarm reaps the task containers, and

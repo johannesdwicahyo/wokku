@@ -99,6 +99,12 @@ production:
     schedule: every day at 1am
     queue: default
 
+  # Alert-only (Sentry warning): wokku-* host volumes no app owns. Never deletes.
+  leftover_volume_audit:
+    class: LeftoverVolumeAuditJob
+    schedule: every day at 5:10am
+    queue: default
+
   image_scan_janitor:
     class: ImageScanJanitorJob
     schedule: every 10 minutes

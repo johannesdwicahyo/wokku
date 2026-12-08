@@ -183,4 +183,34 @@ RSpec.describe Apps::Volumes do
       described_class.remove!(server, "wokku-a-d")
     end
   end
+
+  describe ".ensure_unclaimed!" do
+    let(:app) { build_stubbed(:app_record, name: "x", server: server, storage_mounts: [ "/data" ], storage_mounts_ignored: [ "/cache" ]) }
+
+    it "passes when none of the app's volumes exist" do
+      expect(ssh).to receive(:run_raw).with(/volume ls/, timeout: 8).twice.and_return("")
+      expect { described_class.ensure_unclaimed!(app) }.not_to raise_error
+    end
+
+    it "raises Claimed naming the volume when one already exists (mounts or ignored)" do
+      allow(ssh).to receive(:run_raw).with(/wokku-x-data/, timeout: 8).and_return("")
+      allow(ssh).to receive(:run_raw).with(/wokku-x-cache/, timeout: 8).and_return("wokku-x-cache\n")
+      expect { described_class.ensure_unclaimed!(app) }
+        .to raise_error(described_class::Claimed, /volume wokku-x-cache already exists on the host .*refusing to mount it/)
+    end
+
+    it "fails closed when the host check errors" do
+      allow(ssh).to receive(:run_raw).and_raise(Hosts::Ssh::CommandError.new("ssh down", exit_code: 255, stderr: ""))
+      expect { described_class.ensure_unclaimed!(app) }
+        .to raise_error(described_class::Claimed, /couldn't verify volume wokku-x-data/)
+    end
+  end
+
+  describe ".wokku_volumes" do
+    it "lists only exact wokku- names" do
+      expect(ssh).to receive(:run_raw).with("docker volume ls -q --filter 'name=^wokku-'", timeout: 30)
+        .and_return("wokku-a-data\nmy-wokku-x\nwokku-buildkit-cache\n\n")
+      expect(described_class.wokku_volumes(server)).to eq(%w[wokku-a-data wokku-buildkit-cache])
+    end
+  end
 end

@@ -189,7 +189,10 @@ class AppRecord < ApplicationRecord
   # customer adds, clone, template deploy and rename.
   def storage_volumes_unclaimed
     mine = all_volume_names
-    return if mine.empty? || server_id.nil?
+    return if mine.empty?
+    # Host-independent: the infra volume may not exist yet (fresh/pruned host).
+    return errors.add(:storage_mounts, "is reserved for a wokku system volume") if (mine & Apps::Volumes::INFRA).any?
+    return if server_id.nil?
     return unless (mine & self.class.volume_names_claimed_on(server_id, except_id: id)).any?
     errors.add(:storage_mounts, "conflicts with another app's volume")
   end

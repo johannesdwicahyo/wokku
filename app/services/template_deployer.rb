@@ -75,6 +75,9 @@ class TemplateDeployer
           wokkud_native: true, wokkud_routed: true,
           wokkud_git: true, wokkud_lifecycle: true
         )
+        # Before save: a refused deploy must not record the foreign volume as
+        # this app's folder (deleting the failed app would then remove it).
+        Apps::Volumes.ensure_unclaimed!(a) if a.all_volume_names.any?
         a.save!
       end
     end

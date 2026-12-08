@@ -25,6 +25,40 @@ RSpec.describe Apps::Lifecycle::Cloner do
         .and(not_change(AppRecord, :count))
     end
 
+    describe "pre-existing host volumes" do
+      before do
+        source.update!(storage_mounts: [ "/data" ])
+        create(:deploy, :succeeded, :wokkud, app_record: source)
+      end
+
+      [ true, false ].each do |skip|
+        it "refuses (no converge, nothing created) when the clone's volume already exists, skip_deploy: #{skip}" do
+          allow(Apps::Volumes).to receive(:exists?).with(source.server, "wokku-clone-left-data", timeout: 8).and_return(true)
+          expect(::Lifecycle::Ops).not_to receive(:converge!)
+          expect { described_class.new(source, user: user).call!("clone-left", skip_deploy: skip) }
+            .to raise_error(Apps::Lifecycle::Error, /Clone refused: volume wokku-clone-left-data already exists on the host/)
+            .and(not_change(AppRecord, :count))
+          expect(dns).not_to have_received(:create_app_record)
+        end
+      end
+
+      it "fails closed when the host check errors" do
+        allow(Apps::Volumes).to receive(:exists?).and_raise(Hosts::Ssh::CommandError.new("ssh down", exit_code: 255, stderr: ""))
+        expect(::Lifecycle::Ops).not_to receive(:converge!)
+        expect { described_class.new(source, user: user).call!("clone-err", skip_deploy: false) }
+          .to raise_error(Apps::Lifecycle::Error, /couldn't verify volume wokku-clone-err-data/)
+          .and(not_change(AppRecord, :count))
+      end
+
+      it "checks the host and converges when the volumes are absent" do
+        allow(Apps::Volumes).to receive(:exists?).and_return(false)
+        expect(::Lifecycle::Ops).to receive(:converge!)
+        expect { described_class.new(source, user: user).call!("clone-ok", skip_deploy: false) }
+          .to change(AppRecord, :count).by(1)
+        expect(Apps::Volumes).to have_received(:exists?).with(source.server, "wokku-clone-ok-data", timeout: 8)
+      end
+    end
+
     it "raises Apps::Lifecycle::Error if name is taken on the same server" do
       AppRecord.create!(name: "already-here", server: source.server, team: source.team, created_by_id: user.id)
       expect { described_class.new(source, user: user).call!("already-here", skip_deploy: true) }
@@ -56,6 +90,7 @@ RSpec.describe Apps::Lifecycle::Cloner do
       source.update!(storage_mounts: [ "/data" ], storage_mounts_ignored: [ "/tmp/cache" ],
                      storage_mount_sources: { "/data" => "custom" }, volumes_checked_image: "img:1")
       allow(Apps::Volumes).to receive(:copy!)
+      allow(Apps::Volumes).to receive(:exists?).and_return(false)
 
       new_app = described_class.new(source, user: user).call!("clone-of-me", skip_deploy: true)
 

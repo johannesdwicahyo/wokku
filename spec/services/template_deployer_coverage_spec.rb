@@ -46,6 +46,8 @@ RSpec.describe TemplateDeployer, "branch coverage" do
     allow_any_instance_of(Git::BareRepo).to receive(:ensure!).and_return(nil)
     allow_any_instance_of(described_class).to receive(:resolve_sha).and_return("a" * 40)
     allow_any_instance_of(Git::PushDeployer).to receive(:call).and_return(nil)
+    # Pre-converge host guard: no leftover volumes unless an example says so.
+    allow(Apps::Volumes).to receive(:exists?).and_return(false)
   end
 
   def deploy(template, app_name: "cov-app", on_progress: nil, deploy: nil)
@@ -305,6 +307,48 @@ RSpec.describe TemplateDeployer, "branch coverage" do
       result = deploy(template, app_name: "clash")
       expect(result[:success]).to be false
       expect(result[:error]).to match(/conflicts with another app's volume/)
+    end
+
+    it "refuses (no converge, folders not saved) when a template folder's volume already exists on the host" do
+      pre = AppRecord.create!(name: "umami-left", server: server, team: team, creator: user, status: :deploying)
+      allow(Apps::Volumes).to receive(:exists?).with(server, "wokku-umami-left-app-data", timeout: 8).and_return(true)
+      expect(::Lifecycle::Ops).not_to receive(:converge!)
+
+      result = deploy(template, app_name: "umami-left")
+
+      expect(result[:success]).to be false
+      expect(result[:error]).to match(/volume wokku-umami-left-app-data already exists on the host/)
+      # Never recorded as this app's folder: deleting the failed app must not rm the foreign volume.
+      expect(pre.reload.storage_mounts).to be_blank
+      expect(pre.deploys.last).to be_failed
+    end
+
+    it "refuses repo templates too, before the build is handed off" do
+      allow(Apps::Volumes).to receive(:exists?).and_return(true)
+      expect_any_instance_of(Git::PushDeployer).not_to receive(:call)
+      result = deploy({ repo: "https://github.com/x/y", storage_mounts: %w[/data] }, app_name: "repo-left")
+      expect(result[:success]).to be false
+      expect(result[:error]).to match(/wokku-repo-left-data already exists/)
+    end
+
+    it "fails closed (no converge) when the host check errors" do
+      allow(Apps::Volumes).to receive(:exists?).and_raise(Hosts::Ssh::CommandError.new("ssh down", exit_code: 255, stderr: ""))
+      expect(::Lifecycle::Ops).not_to receive(:converge!)
+      result = deploy(template, app_name: "umami-err")
+      expect(result[:success]).to be false
+      expect(result[:error]).to match(/couldn't verify volume wokku-umami-err-app-data/)
+    end
+
+    it "checks the host and converges when the volumes are absent" do
+      expect(::Lifecycle::Ops).to receive(:converge!).and_return(true)
+      expect(deploy(template, app_name: "umami-ok")[:success]).to be true
+      expect(Apps::Volumes).to have_received(:exists?).with(server, "wokku-umami-ok-app-data", timeout: 8)
+    end
+
+    it "skips the host check when the template has no folders" do
+      allow(::Lifecycle::Ops).to receive(:converge!).and_return(true)
+      deploy(template.except(:storage_mounts), app_name: "umami-nofolders")
+      expect(Apps::Volumes).not_to have_received(:exists?)
     end
 
     it "stores normalized template folder paths" do
