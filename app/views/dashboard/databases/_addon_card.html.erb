@@ -8,6 +8,9 @@
     <%= render Atoms::StatusLightComponent.new(state: Organisms::AddonsRackComponent.light_state(addon.status), size: 10) %>
     <span class="min-w-0">
       <%= link_to addon.name, dashboard_addon_path(addon), data: { turbo_frame: "_top" }, class: "block font-medium truncate text-ink hover:underline" %>
+      <% if addon.restore_copy? && addon.restore_copy_expires_at %>
+        <span class="block text-[11.5px] text-warn"><%= t("dashboard.databases.restore_copy_expires", hours: [ ((addon.restore_copy_expires_at - Time.current) / 3600).ceil, 1 ].max) %></span>
+      <% end %>
       <span class="block lg:hidden truncate text-[12px] text-muted"><%= addon.service_type.to_s.titleize %> · <%= addon.size_label %></span>
     </span>
     <span class="hidden lg:block truncate font-mono text-[12px] text-muted"><%= addon.service_type.to_s.titleize %> · <%= addon.size_label %></span>

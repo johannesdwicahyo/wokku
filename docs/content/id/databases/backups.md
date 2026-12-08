@@ -128,6 +128,24 @@ Minta ke Claude: *"Restore my-db dari backup BACKUP_ID"* (tool `wokku_restore_ba
 
 Backup Redis tidak bisa di-restore dari dashboard. Download backup-nya lalu hubungi support.
 
+## Cek backup tanpa mengubah database kamu
+
+**Pulihkan ke salinan** memuat backup ke database sementara yang terpisah, jadi kamu bisa melihat datanya tanpa menimpa database yang sedang berjalan. Gratis. Salinan dihapus setelah 24 jam.
+
+```bash
+wokku backups:restore my-db BACKUP_ID --to-copy
+```
+
+Beberapa menit kemudian salinan muncul sebagai `RESTORED_DATABASE_URL` di app tempat database terpasang. Buka shell ke salinan itu (pakai tanda kutip tunggal supaya shell lokal kamu tidak mengembangkan variabelnya):
+
+```bash
+wokku run my-app -- psql '$RESTORED_DATABASE_URL'
+```
+
+Kamu juga bisa klik **Pulihkan ke salinan** di tab **Backups**, atau `POST /api/v1/databases/my-db/backups/BACKUP_ID/restore_copy`.
+
+Batas: satu salinan per database dalam satu waktu, backup di atas 10 GB tidak bisa disalin, dan Redis tidak bisa disalin.
+
 ## Self-hosting
 
 Menjalankan Wokku di server sendiri? Kamu yang menentukan tujuan backup (S3, R2, Backblaze B2, dan storage lain yang kompatibel dengan S3). Lihat [Self-hosting](/docs/oss/overview).
