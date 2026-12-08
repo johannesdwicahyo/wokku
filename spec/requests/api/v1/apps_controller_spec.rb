@@ -263,6 +263,7 @@ RSpec.describe "API::V1::AppsController", type: :request do
   it "update with new name routes through Apps::Lifecycle::Renamer" do
     renamer = instance_double(::Apps::Lifecycle::Renamer)
     expect(::Apps::Lifecycle::Renamer).to receive(:new).with(app_record).and_return(renamer)
+    allow(renamer).to receive(:background?).and_return(false)
     expect(renamer).to receive(:call!).with("renamed-app") { app_record.update!(name: "renamed-app"); app_record }
     patch api_v1_app_path(app_record),
           params: { name: "renamed-app" },

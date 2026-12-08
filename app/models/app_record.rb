@@ -191,10 +191,10 @@ class AppRecord < ApplicationRecord
     mine = all_volume_names
     return if mine.empty?
     # Host-independent: the infra volume may not exist yet (fresh/pruned host).
-    return errors.add(:storage_mounts, "is reserved for a wokku system volume") if (mine & Apps::Volumes::INFRA).any?
+    return errors.add(:storage_mounts, Apps::StoragePaths.msg(:reserved)) if (mine & Apps::Volumes::INFRA).any?
     return if server_id.nil?
     return unless (mine & self.class.volume_names_claimed_on(server_id, except_id: id)).any?
-    errors.add(:storage_mounts, "conflicts with another app's volume")
+    errors.add(:storage_mounts, Apps::StoragePaths.msg(:clash))
   end
 
   # Only NEWLY added entries must be known: an engine retired from the
@@ -367,7 +367,7 @@ class AppRecord < ApplicationRecord
   def remove_storage_folder!(path)
     path = self.class.normalize_storage_path(path)
     with_lock do
-      raise Apps::StoragePaths::Invalid, "not a data folder" unless Array(storage_mounts).include?(path)
+      raise Apps::StoragePaths::Invalid, Apps::StoragePaths.msg(:not_a_folder) unless Array(storage_mounts).include?(path)
       update!(
         storage_mounts: Array(storage_mounts) - [ path ],
         storage_mounts_ignored: Array(storage_mounts_ignored) | [ path ]
