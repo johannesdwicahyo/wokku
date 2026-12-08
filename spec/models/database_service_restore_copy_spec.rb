@@ -48,8 +48,19 @@ RSpec.describe DatabaseService, "restore copy" do
   end
 
   it "farewell_snapshot! never calls BackupService for a copy" do
+    # Every earlier early-return in farewell_snapshot! must pass, so only the
+    # restore_copy? guard stands between this copy and a BackupService call.
+    # (basic tier has on_destroy_snapshot: false; shared_free is the policy that snapshots.)
+    BackupDestination.create!(
+      server: server, provider: "r2", bucket: "test-bucket",
+      endpoint_url: "https://example.r2.cloudflarestorage.com",
+      access_key_id: "k", secret_access_key: "s", region: "auto",
+      path_prefix: "dbs/test", retention_days: 30, enabled: true
+    )
+    copy = copy_of(source)
+    copy.update!(tier_name: "shared_free", service_type: "postgres")
     expect(BackupService).not_to receive(:new)
-    copy_of(source).farewell_snapshot!
+    copy.farewell_snapshot!
   end
 
   it "exposes the TTL and size cap" do
