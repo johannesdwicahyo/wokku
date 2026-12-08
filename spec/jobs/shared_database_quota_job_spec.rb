@@ -46,6 +46,19 @@ RSpec.describe SharedDatabaseQuotaJob, type: :job do
     expect(tenant.live_metrics_at).to be_present
   end
 
+  it "only sweeps tenants whose db exists (a failed :error row must not fail the whole sweep)" do
+    good = make_tenant(name: "good", shared_db_name: "good_db")
+    leaving = make_tenant(name: "leaving", shared_db_name: "leaving_db", status: :pending_destroy)
+    make_tenant(name: "broken", shared_db_name: "broken_db", status: :error)
+    make_tenant(name: "half", shared_db_name: "half_db", status: :creating)
+    expect(Services::Ops).to receive(:issue_and_wait!) do |params:, **|
+      expect(params[:tenants].map { |t| t[:slug] }).to contain_exactly(good.shared_db_name, leaving.shared_db_name)
+      build_stubbed(:service_op, status: :succeeded, result: { "tenants" => [] })
+    end
+
+    described_class.new.perform
+  end
+
   it "clears over_quota_at when the op reports the tenant back under quota" do
     tenant = make_tenant(name: "recovered", shared_db_name: "recovered_db", over_quota_at: 1.day.ago)
     op = build_stubbed(:service_op, status: :succeeded,
