@@ -1,6 +1,4 @@
 module RestoreCopies
-  class Refused < StandardError; end
-
   # Gatekeeper for restore-to-copy: check! is the read-only refusal list,
   # start! re-checks under a source row lock and creates the `creating` copy.
   class Creator

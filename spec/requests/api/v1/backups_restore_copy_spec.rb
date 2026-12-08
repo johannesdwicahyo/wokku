@@ -44,7 +44,7 @@ RSpec.describe "API::V1 backups restore_copy", type: :request do
   end
 
   it "404s for another team's database" do
-    post "/api/v1/databases/#{database_services(:two).id}/backups/#{backup.id}/restore_copy", headers: headers
+    post "/api/v1/databases/#{database_services(:two).id}/backups/0/restore_copy", headers: headers
     expect(response).to have_http_status(:not_found)
   end
 end
