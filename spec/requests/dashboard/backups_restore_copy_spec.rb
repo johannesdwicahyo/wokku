@@ -49,4 +49,21 @@ RSpec.describe "Dashboard backups restore to a copy", type: :request do
     expect(response.body).to include("Expires in 3h")
     expect(copy).to be_restore_copy
   end
+
+  it "refuses a viewer without starting a copy" do
+    viewer = User.create!(email: "viewer-rc@example.com", password: "password123456")
+    TeamMembership.create!(user: viewer, team: teams(:two), role: :viewer)
+    sign_in viewer
+    expect(RestoreCopies::Creator).not_to receive(:start!)
+    post "/dashboard/addons/#{database.id}/backups/#{backup.id}/restore_copy"
+    expect(response).to redirect_to(root_path)
+    expect(flash[:alert]).to match(/not authorized/i)
+  end
+
+  it "refuses another team's backup without starting a copy" do
+    sign_in users(:one)
+    expect(RestoreCopies::Creator).not_to receive(:start!)
+    post "/dashboard/addons/#{database.id}/backups/#{backup.id}/restore_copy"
+    expect(response).to redirect_to(root_path)
+  end
 end

@@ -66,6 +66,10 @@ class DatabaseService < ApplicationRecord
   scope :dedicated, -> { where(shared: false) }
   scope :restore_copies, -> { where.not(restore_copy_source_id: nil) }
 
+  # A copy create/import can queue behind other serial datastore ops on the
+  # host (wokkud allows create 600 s, import 900 s each): wait longer than
+  # the 300 s default so a slow-but-fine op isn't orphaned by a CP timeout.
+  RESTORE_COPY_OP_TIMEOUT = 1800
   RESTORE_COPY_TTL = 24.hours
   RESTORE_COPY_MAX_BYTES = 10.gigabytes
 
@@ -98,7 +102,7 @@ class DatabaseService < ApplicationRecord
   # would be ignored, so re-size to the tier — builder on → the tier rounded
   # onto the grid (tier-only rows bill Rp0); builder off → shape cleared so
   # the tier governs. disk_gb never shrinks (ResizeService's grow-only floor).
-  before_save :shape_from_tier, if: -> { will_save_change_to_tier_name? && tier_name.present? && !will_save_change_to_cpu? && !will_save_change_to_memory_mb? }
+  before_save :shape_from_tier, if: -> { will_save_change_to_tier_name? && tier_name.present? && !restore_copy? && !will_save_change_to_cpu? && !will_save_change_to_memory_mb? }
 
   def over_quota?
     over_quota_at.present?

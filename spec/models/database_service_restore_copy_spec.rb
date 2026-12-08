@@ -67,4 +67,20 @@ RSpec.describe DatabaseService, "restore copy" do
     expect(described_class::RESTORE_COPY_TTL).to eq(24.hours)
     expect(described_class::RESTORE_COPY_MAX_BYTES).to eq(10.gigabytes)
   end
+
+  describe "shape (builder on)" do
+    before do
+      allow(Wokku.config).to receive(:resource_builder?).and_return(true)
+      ServiceTier.create!(service_type: "postgres", name: "standard", spec: { "memory_mb" => 1024, "storage_gb" => 8 })
+    end
+
+    it "skips shape_from_tier for a restore copy" do
+      copy = create(:database_service, server: server, restore_copy_source_id: source.id, tier_name: "standard")
+      expect([ copy.reload.cpu, copy.memory_mb ]).to eq([ nil, nil ])
+    end
+
+    it "still shapes a normal basic database" do
+      expect(create(:database_service, server: server, tier_name: "standard").reload.memory_mb).to eq(1024)
+    end
+  end
 end

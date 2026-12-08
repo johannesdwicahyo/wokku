@@ -70,9 +70,9 @@ RSpec.describe DatabaseProvisioner do
           allow(Services::Ops).to receive(:issue_and_wait!).and_return(build_stubbed(:service_op, status: :succeeded))
           db = create(:database_service, server: app.server, status: :creating)
           described_class.new(app: nil, service_type: "postgres", tier: "basic", server: app.server, creator: nil)
-                         .provision_existing!(db, image: "postgres:15.2")
+                         .provision_existing!(db, image: "postgres:15.2", timeout: 1800)
           expect(Services::Ops).to have_received(:issue_and_wait!)
-            .with(service: db, kind: "service.create", params: hash_including(image: "postgres:15.2"))
+            .with(service: db, kind: "service.create", params: hash_including(image: "postgres:15.2"), timeout: 1800)
         end
 
         it "sends no extensions for stock postgres" do

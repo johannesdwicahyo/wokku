@@ -8,7 +8,7 @@ RSpec.describe RestoreCopyExpiryJob do
   let(:ops_log) { [] }
 
   before do
-    allow(Services::Ops).to receive(:issue_and_wait!) do |service:, kind:, params:|
+    allow(Services::Ops).to receive(:issue_and_wait!) do |service:, kind:, params:, timeout: nil|
       ops_log << { service: service, kind: kind }
       build_stubbed(:service_op, status: :succeeded)
     end
@@ -79,5 +79,27 @@ RSpec.describe RestoreCopyExpiryJob do
     run
     expect(Sentry).to have_received(:capture_exception).with(instance_of(RuntimeError), extra: { database_service_id: first.id })
     expect(DatabaseService.find_by(id: second.id)).to be_nil
+  end
+
+  it "destroys a running copy with no expiry older than 6 hours, not a fresh one" do
+    stuck = make_copy(status: :running, expires: nil, created: 7.hours.ago)
+    fresh = make_copy(status: :running, expires: nil, created: 1.hour.ago)
+    run
+    expect(DatabaseService.find_by(id: stuck.id)).to be_nil
+    expect(DatabaseService.find_by(id: fresh.id)).to be_present
+  end
+
+  it "passes keep_row_on_timeout: true to the provisioner" do
+    copy = make_copy
+    allow(DatabaseProvisioner).to receive(:destroy!)
+    run
+    expect(DatabaseProvisioner).to have_received(:destroy!).with(database_service: copy, keep_row_on_timeout: true)
+  end
+
+  it "keeps the row (status error) when the host destroy times out, so the next sweep retries" do
+    copy = make_copy
+    allow(Services::Ops).to receive(:issue_and_wait!).and_raise(Services::Ops::Timeout, "slow")
+    run
+    expect(copy.reload.status).to eq("error")
   end
 end

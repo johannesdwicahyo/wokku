@@ -1,5 +1,5 @@
 # Tears down restore copies past their 24 h expiry, plus copies a crashed
-# RestoreCopyJob left in creating/error (expiry nil) for over 6 h.
+# RestoreCopyJob left without an expiry (any status; a reconcile can flip it) for over 6 h.
 # DatabaseProvisioner.destroy! unsets RESTORED_DATABASE_URL only where it
 # still holds this copy's DSN, so a repointed var survives.
 class RestoreCopyExpiryJob < ApplicationJob
@@ -9,8 +9,7 @@ class RestoreCopyExpiryJob < ApplicationJob
 
   def perform
     expired = DatabaseService.restore_copies.where("restore_copy_expires_at < ?", Time.current).to_a
-    stuck = DatabaseService.restore_copies.where(status: %i[creating error])
-                           .where(restore_copy_expires_at: nil)
+    stuck = DatabaseService.restore_copies.where(restore_copy_expires_at: nil)
                            .where("created_at < ?", STUCK_AFTER.ago).to_a
     (expired + stuck).each { |copy| expire(copy, log: expired.include?(copy)) }
   end
@@ -20,7 +19,7 @@ class RestoreCopyExpiryJob < ApplicationJob
   def expire(copy, log:)
     team = copy.app_records.first&.team || copy.creator&.teams&.first
     meta = { name: copy.name, source_id: copy.restore_copy_source_id, service_type: copy.service_type }
-    DatabaseProvisioner.destroy!(database_service: copy)
+    DatabaseProvisioner.destroy!(database_service: copy, keep_row_on_timeout: true)
     Activity.log(user: copy.creator, team: team, action: "database.restore_copy_expired",
                  target: copy, metadata: meta) if log && team
   rescue => e

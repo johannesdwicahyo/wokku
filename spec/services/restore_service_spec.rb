@@ -261,7 +261,7 @@ RSpec.describe RestoreService do
                                    wokkud_managed: true, dsn: "postgres://postgres:cp@dokku.postgres.pg-copy:5432/pg_copy")
         allow(destination).to receive(:s3_presigned_url).and_return("https://r2.example/get")
         expect(Services::Ops).to receive(:issue_and_wait!)
-          .with(service: copy, kind: "service.import", params: hash_including(database: "pg_copy", password: "cp", replace: true))
+          .with(service: copy, kind: "service.import", params: hash_including(database: "pg_copy", password: "cp", replace: false), timeout: 1800)
           .and_return(build_stubbed(:service_op, status: :succeeded))
 
         expect(described_class.new(backup, target: copy).perform!).to eq(true)

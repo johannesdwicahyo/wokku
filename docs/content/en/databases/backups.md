@@ -136,10 +136,10 @@ Redis backups can't be restored from the dashboard. Download the backup and cont
 wokku backups:restore my-db BACKUP_ID --to-copy
 ```
 
-In a few minutes the copy shows up as `RESTORED_DATABASE_URL` on the app the database is attached to. Open a shell against it (single quotes, so your local shell doesn't expand the variable):
+In a few minutes the copy shows up as `RESTORED_DATABASE_URL` on the app the database is attached to. List its tables (the whole command is one quoted string, so your local shell doesn't expand the variable). The app image needs the `psql` client for this:
 
 ```bash
-wokku run my-app -- psql '$RESTORED_DATABASE_URL'
+wokku run my-app -- 'psql "$RESTORED_DATABASE_URL" -c "\dt"'
 ```
 
 You can also click **Restore to a copy** on the **Backups** tab, or `POST /api/v1/databases/my-db/backups/BACKUP_ID/restore_copy`.
