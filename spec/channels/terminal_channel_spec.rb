@@ -26,7 +26,7 @@ RSpec.describe TerminalChannel, type: :channel do
     end
 
     it "lets a custom hook admit an arbitrary identity" do
-      Wokku.config.server_terminal_allowed = ->(_i, _s) { true }
+      Wokku.config.server_terminal_allowed = ->(_i, _s, _m = nil) { true }
       stub_connection current_user: Struct.new(:id).new(42)
       subscribe(server_id: server.id)
       expect(subscription).to be_confirmed
@@ -151,6 +151,41 @@ RSpec.describe TerminalChannel, type: :channel do
       expect(broadcasts).to include(hash_including(type: "ready"))
       expect(Activity).to have_received(:log)
         .with(hash_including(user: admin, team: server.team, action: "terminal.start"))
+    end
+
+    context "with a non-User identity admitted by a custom hook" do
+      let(:identity) { Struct.new(:id).new(42) }
+
+      before do
+        Wokku.config.server_terminal_allowed = ->(i, _s, mode = nil) { i == identity && mode.to_s != "exec" }
+        stub_connection current_user: identity
+        subscribe(server_id: server.id)
+      end
+
+      after { Wokku.config.server_terminal_allowed = nil }
+
+      it "opens a shell and fires the terminal_start notification" do
+        events = []
+        sub = ActiveSupport::Notifications.subscribe("terminal_start.wokku") { |*a| events << a.last }
+        perform :receive, { "type" => "start", "mode" => "shell" }
+        join_thread
+        ActiveSupport::Notifications.unsubscribe(sub)
+        expect(broadcasts).to include(hash_including(type: "ready"))
+        expect(events).to include(hash_including(identity: identity, server: server, mode: "shell"))
+        expect(Activity).not_to have_received(:log)
+      end
+
+      it "denies exec mode" do
+        perform :receive, { "type" => "start", "mode" => "exec", "target" => "x" }
+        expect(broadcasts).to include(hash_including(type: "error", message: "access denied"))
+      end
+    end
+
+    it "keeps the existing message for a non-admin User in shell mode" do
+      stub_connection current_user: member
+      subscribe(server_id: server.id)
+      perform :receive, { "type" => "start", "mode" => "shell" }
+      expect(broadcasts).to include(hash_including(type: "error", message: "shell mode requires admin role"))
     end
 
     it "errors on a second start" do

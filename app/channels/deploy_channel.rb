@@ -5,7 +5,7 @@ class DeployChannel < ApplicationCable::Channel
   # by guessing/knowing a deploy id.
   def subscribed
     deploy = Deploy.find(params[:deploy_id])
-    return reject unless current_user && (current_user.admin? || current_user.team_ids.include?(deploy.app_record.team_id))
+    return reject unless current_user.is_a?(User) && (current_user.admin? || current_user.team_ids.include?(deploy.app_record.team_id))
 
     stream_for deploy
   end

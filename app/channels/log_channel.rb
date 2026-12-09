@@ -3,7 +3,7 @@ class LogChannel < ApplicationCable::Channel
   # may stream its logs.
   def subscribed
     @app = AppRecord.find(params[:app_id])
-    return reject unless current_user && (current_user.admin? || current_user.team_ids.include?(@app.team_id))
+    return reject unless current_user.is_a?(User) && (current_user.admin? || current_user.team_ids.include?(@app.team_id))
 
     stream_for @app
   end

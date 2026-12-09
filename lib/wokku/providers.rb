@@ -166,9 +166,14 @@ module Wokku
       @cable_identity
     end
 
-    # Who may open a server terminal: ->(identity, server) { bool }.
+    # Who may open a server terminal: ->(identity, server, mode = nil) { bool }.
+    # Called with mode nil on subscribe and with the mode on every start.
     def server_terminal_allowed
-      @server_terminal_allowed || ->(identity, server) { identity.is_a?(User) && ServerPolicy.new(identity, server).show? }
+      @server_terminal_allowed || lambda do |identity, server, mode = nil|
+        next false unless identity.is_a?(User)
+        policy = ServerPolicy.new(identity, server)
+        mode.to_s == "shell" ? policy.admin_terminal? : policy.show?
+      end
     end
 
     # Self-host default: admin 2FA is optional (opt-in enforcement via

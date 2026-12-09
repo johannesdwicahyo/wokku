@@ -37,3 +37,11 @@ RSpec.describe LogChannel, type: :channel do
     expect(subscription).to be_confirmed
   end
 end
+
+RSpec.describe LogChannel, "non-User identity", type: :channel do
+  it "is rejected" do
+    stub_connection current_user: Struct.new(:id).new(1)
+    subscribe(app_id: create(:app_record).id)
+    expect(subscription).to be_rejected
+  end
+end
