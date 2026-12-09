@@ -9,7 +9,7 @@ module ApplicationCable
     private
 
     def find_verified_user
-      user_from_bearer_token || user_from_warden || reject_unauthorized_connection
+      user_from_bearer_token || user_from_warden || Wokku.config.cable_identity&.call(env) || reject_unauthorized_connection
     end
 
     def user_from_bearer_token

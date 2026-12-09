@@ -168,6 +168,12 @@ class User < ApplicationRecord
     end
   end
 
+  # Lifts the suspension flag only: abuse_repo_owners stay (ban-evasion
+  # memory) and stopped apps are NOT restarted.
+  def unsuspend_abuse!
+    update!(abuse_suspended_at: nil)
+  end
+
   validate :enforce_single_admin, if: :admin?
   validate :block_admin_email_for_members, if: -> { email == ADMIN_EMAIL && !admin? }
   before_validation :default_currency_for_launch_mode, on: :create

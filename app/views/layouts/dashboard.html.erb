@@ -22,7 +22,7 @@
     { label: t("console.sidebar.items.templates"), key: :templates, href: dashboard_templates_path,  active: path.start_with?("/dashboard/templates") },
     { label: t("console.sidebar.items.activity"),  key: :activity,  href: dashboard_activities_path, active: path.start_with?("/dashboard/activities") },
     # Servers is admin-scoped in the engine; members have nothing to see there.
-    (if current_user&.admin?
+    (if current_user&.admin? && Wokku.config.admin_ui
       { label: t("console.sidebar.items.servers"), key: :servers, href: admin_servers_path, count: Server.count, active: path.start_with?("/admin") }
     end)
   ].compact

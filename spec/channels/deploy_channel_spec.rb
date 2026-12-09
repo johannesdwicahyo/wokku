@@ -25,6 +25,12 @@ RSpec.describe DeployChannel do
     expect(subscription).to be_rejected
   end
 
+  it "rejects a non-User identity" do
+    stub_connection current_user: Struct.new(:id).new(1)
+    subscribe(deploy_id: deploy.id)
+    expect(subscription).to be_rejected
+  end
+
   it "rejects an unauthenticated connection" do
     stub_connection current_user: nil
 

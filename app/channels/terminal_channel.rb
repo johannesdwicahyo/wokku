@@ -6,7 +6,7 @@ class TerminalChannel < ApplicationCable::Channel
 
   def subscribed
     @server = Server.find_by(id: params[:server_id])
-    unless @server && current_user && ServerPolicy.new(current_user, @server).show?
+    unless @server && current_user && Wokku.config.server_terminal_allowed.call(current_user, @server, nil)
       reject
       return
     end
@@ -61,11 +61,18 @@ class TerminalChannel < ApplicationCable::Channel
     argv = Array(data["argv"]).map(&:to_s)
     db_kind = nil
 
+    unless Wokku.config.server_terminal_allowed.call(current_user, @server, mode)
+      return emit({ type: "error", message: mode == "shell" ? "shell mode requires admin role" : "access denied" })
+    end
+    # The per-app/db policies below assume a User.
+    return emit({ type: "error", message: "access denied" }) unless mode == "shell" || current_user.is_a?(User)
+
+    # The hook may only narrow access for Users: shell always needs the built-in admin role.
+    if mode == "shell" && current_user.is_a?(User) && !ServerPolicy.new(current_user, @server).admin_terminal?
+      return emit({ type: "error", message: "shell mode requires admin role" })
+    end
+
     case mode
-    when "shell"
-      unless ServerPolicy.new(current_user, @server).admin_terminal?
-        return emit({ type: "error", message: "shell mode requires admin role" })
-      end
     when "enter", "exec"
       return emit({ type: "error", message: "target required" }) if target.empty?
       app = policy_scope(AppRecord).find_by(name: target, server_id: @server.id)
@@ -99,7 +106,13 @@ class TerminalChannel < ApplicationCable::Channel
 
     emit({ type: "ready" })
 
-    if @server.team
+    begin
+      ActiveSupport::Notifications.instrument("terminal_start.wokku", identity: current_user, server: @server, mode: mode, target: target.presence)
+    rescue => e
+      # A broken audit subscriber must not kill a session that is already ready.
+      Rails.logger.error("terminal_start.wokku subscriber failed: #{e.class}: #{e.message}")
+    end
+    if @server.team && current_user.is_a?(User)
       Activity.log(
         user: current_user,
         team: @server.team,

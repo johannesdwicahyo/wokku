@@ -201,6 +201,7 @@ Rails.application.routes.draw do
   # Admin-only namespace — gated by Devise authenticate block so non-admins
   # get a 401 from Devise before hitting any controller action. The cloud
   # host adds its own admin routes (revenue dashboard, jobs UI) on top.
+  if Wokku.config.admin_ui
   authenticate :user, ->(u) { u.admin? } do
     namespace :admin do
       resources :servers do
@@ -216,6 +217,7 @@ Rails.application.routes.draw do
       resources :cloud_credentials, only: [ :index, :create, :destroy ]
       resource :settings, only: [ :show, :update ]
     end
+  end
   end
 
   # Clean URL shortcuts

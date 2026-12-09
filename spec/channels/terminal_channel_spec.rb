@@ -19,6 +19,21 @@ RSpec.describe TerminalChannel, type: :channel do
   end
 
   describe "#subscribed" do
+    it "rejects a non-User identity by default" do
+      stub_connection current_user: Struct.new(:id).new(42)
+      subscribe(server_id: server.id)
+      expect(subscription).to be_rejected
+    end
+
+    it "lets a custom hook admit an arbitrary identity" do
+      Wokku.config.server_terminal_allowed = ->(_i, _s, _m = nil) { true }
+      stub_connection current_user: Struct.new(:id).new(42)
+      subscribe(server_id: server.id)
+      expect(subscription).to be_confirmed
+    ensure
+      Wokku.config.server_terminal_allowed = nil
+    end
+
     it "rejects when the server does not exist" do
       stub_connection current_user: admin
       subscribe(server_id: "00000000-0000-0000-0000-000000000000")
@@ -136,6 +151,71 @@ RSpec.describe TerminalChannel, type: :channel do
       expect(broadcasts).to include(hash_including(type: "ready"))
       expect(Activity).to have_received(:log)
         .with(hash_including(user: admin, team: server.team, action: "terminal.start"))
+    end
+
+    context "with a non-User identity admitted by a custom hook" do
+      let(:identity) { Struct.new(:id).new(42) }
+
+      before do
+        Wokku.config.server_terminal_allowed = ->(i, _s, mode = nil) { i == identity && mode.to_s != "exec" }
+        stub_connection current_user: identity
+        subscribe(server_id: server.id)
+      end
+
+      after { Wokku.config.server_terminal_allowed = nil }
+
+      it "opens a shell and fires the terminal_start notification" do
+        events = []
+        sub = ActiveSupport::Notifications.subscribe("terminal_start.wokku") { |*a| events << a.last }
+        perform :receive, { "type" => "start", "mode" => "shell" }
+        join_thread
+        ActiveSupport::Notifications.unsubscribe(sub)
+        expect(broadcasts).to include(hash_including(type: "ready"))
+        expect(events).to include(hash_including(identity: identity, server: server, mode: "shell"))
+        expect(Activity).not_to have_received(:log)
+      end
+
+      it "denies exec mode" do
+        perform :receive, { "type" => "start", "mode" => "exec", "target" => "x" }
+        expect(broadcasts).to include(hash_including(type: "error", message: "access denied"))
+      end
+    end
+
+    context "with a hook that allows everything" do
+      before { Wokku.config.server_terminal_allowed = ->(*) { true } }
+
+      after { Wokku.config.server_terminal_allowed = nil }
+
+      it "still refuses a non-admin User a shell" do
+        stub_connection current_user: member
+        subscribe(server_id: server.id)
+        perform :receive, { "type" => "start", "mode" => "shell" }
+        expect(broadcasts).to include(hash_including(type: "error", message: "shell mode requires admin role"))
+        expect(TerminalSession).not_to have_received(:new)
+      end
+
+      it "gives an admin User a shell" do
+        perform :receive, { "type" => "start", "mode" => "shell" }
+        join_thread
+        expect(broadcasts).to include(hash_including(type: "ready"))
+      end
+
+      it "gives a non-User a shell even when a subscriber raises" do
+        stub_connection current_user: Struct.new(:id).new(7)
+        subscribe(server_id: server.id)
+        sub = ActiveSupport::Notifications.subscribe("terminal_start.wokku") { raise "boom" }
+        expect { perform :receive, { "type" => "start", "mode" => "shell" } }.not_to raise_error
+        join_thread
+        ActiveSupport::Notifications.unsubscribe(sub)
+        expect(broadcasts).to include(hash_including(type: "ready"))
+      end
+    end
+
+    it "keeps the existing message for a non-admin User in shell mode" do
+      stub_connection current_user: member
+      subscribe(server_id: server.id)
+      perform :receive, { "type" => "start", "mode" => "shell" }
+      expect(broadcasts).to include(hash_including(type: "error", message: "shell mode requires admin role"))
     end
 
     it "errors on a second start" do
