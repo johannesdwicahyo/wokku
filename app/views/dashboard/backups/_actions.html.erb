@@ -17,7 +17,7 @@
   <% else %>
     <div class="text-xs text-dim">
       No backup destination configured ·
-      <%= link_to "Configure", edit_admin_server_backup_destination_path(database.server), class: "text-accent hover:underline" %>
+      <% if Wokku.config.admin_ui %><%= link_to "Configure", edit_admin_server_backup_destination_path(database.server), class: "text-accent hover:underline" %><% end %>
     </div>
   <% end %>
 </div>

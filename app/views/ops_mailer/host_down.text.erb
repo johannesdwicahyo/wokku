@@ -3,5 +3,5 @@ Host <%= @server.name %> (<%= @server.host %>) stopped heartbeating.
 Last beat: <%= @server.heartbeat_at&.utc&.strftime("%Y-%m-%d %H:%M UTC") || "never" %>
 Last vitals: <%= @server.vitals.to_json %>
 
-Apps on this host may be down. Check:
-  <%= admin_servers_url %>
+Apps on this host may be down.<% if Wokku.config.admin_ui %> Check:
+  <%= admin_servers_url %><% end %>

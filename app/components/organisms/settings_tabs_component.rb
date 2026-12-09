@@ -19,7 +19,7 @@ module Organisms
       TABS.select do |t|
         case t
         when :billing then helpers.wokku_cloud?
-        when :admin   then show_admin
+        when :admin   then show_admin && Wokku.config.admin_ui
         else true
         end
       end

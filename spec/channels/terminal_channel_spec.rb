@@ -19,6 +19,21 @@ RSpec.describe TerminalChannel, type: :channel do
   end
 
   describe "#subscribed" do
+    it "rejects a non-User identity by default" do
+      stub_connection current_user: Struct.new(:id).new(42)
+      subscribe(server_id: server.id)
+      expect(subscription).to be_rejected
+    end
+
+    it "lets a custom hook admit an arbitrary identity" do
+      Wokku.config.server_terminal_allowed = ->(_i, _s) { true }
+      stub_connection current_user: Struct.new(:id).new(42)
+      subscribe(server_id: server.id)
+      expect(subscription).to be_confirmed
+    ensure
+      Wokku.config.server_terminal_allowed = nil
+    end
+
     it "rejects when the server does not exist" do
       stub_connection current_user: admin
       subscribe(server_id: "00000000-0000-0000-0000-000000000000")

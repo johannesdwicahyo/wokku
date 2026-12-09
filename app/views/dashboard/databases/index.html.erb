@@ -19,7 +19,7 @@
   <% end %>
 
   <%# Self-host: no bucket = no database backups. Say so instead of failing silently. %>
-  <% if !wokku_cloud? && current_user.admin? && (unbacked = Server.where.not(id: BackupDestination.where(enabled: true).select(:server_id)).order(:created_at).first) %>
+  <% if !wokku_cloud? && Wokku.config.admin_ui && current_user.admin? && (unbacked = Server.where.not(id: BackupDestination.where(enabled: true).select(:server_id)).order(:created_at).first) %>
     <div data-backups-off role="status" class="border border-dark-line bg-accent-soft rounded px-4 py-3 text-sm text-ink">
       <%= t("dashboard.databases.backups_off") %>
       <%= link_to t("dashboard.databases.backups_off_cta"), edit_admin_server_backup_destination_path(unbacked), class: "text-accent font-medium hover:underline" %>

@@ -39,7 +39,7 @@ module Wokku
     end
 
     attr_accessor :tls, :billing
-    attr_writer :plan_enforcer, :dns_provider, :backup_store, :canonical_domain, :owned_domains, :require_admin_2fa, :open_registration, :pricing, :resource_builder, :host_ssh_user, :control_plane_host, :openapi_path, :object_storage, :sidebar_extra_items, :addon_path_prefixes, :app_resource_sections, :object_storage_limits, :addons_index_sections, :apps_index_readouts, :apps_index_side_sections, :object_storage_pricing_note, :image_scans, :email_sign_in, :email_signup_guard, :turnstile_site_key, :turnstile_secret_key, :docs_api_group_intros, :docs_api_hidden_operations, :docs_extra_root
+    attr_writer :plan_enforcer, :dns_provider, :backup_store, :canonical_domain, :owned_domains, :require_admin_2fa, :open_registration, :pricing, :resource_builder, :host_ssh_user, :control_plane_host, :openapi_path, :object_storage, :sidebar_extra_items, :addon_path_prefixes, :app_resource_sections, :object_storage_limits, :addons_index_sections, :apps_index_readouts, :apps_index_side_sections, :object_storage_pricing_note, :image_scans, :email_sign_in, :email_signup_guard, :turnstile_site_key, :turnstile_secret_key, :docs_api_group_intros, :docs_api_hidden_operations, :docs_extra_root, :admin_ui, :cable_identity, :server_terminal_allowed
 
     # The OpenAPI file GET /api/v1/openapi.yaml serves. Engine default: its
     # own derived contract; the cloud points it at the cloud superset.
@@ -152,6 +152,23 @@ module Wokku
 
     def backup_store
       @backup_store ||= LocalBackupStore.new
+    end
+
+    # Draw the engine's /admin UI and link to it. The cloud sets false and
+    # serves its own admin panel.
+    def admin_ui
+      @admin_ui.nil? ? true : @admin_ui
+    end
+
+    # Extra ActionCable identity, tried after bearer token and warden:
+    # ->(env) { object_with_id_or_nil }. Default none.
+    def cable_identity
+      @cable_identity
+    end
+
+    # Who may open a server terminal: ->(identity, server) { bool }.
+    def server_terminal_allowed
+      @server_terminal_allowed || ->(identity, server) { identity.is_a?(User) && ServerPolicy.new(identity, server).show? }
     end
 
     # Self-host default: admin 2FA is optional (opt-in enforcement via

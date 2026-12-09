@@ -6,7 +6,7 @@ class TerminalChannel < ApplicationCable::Channel
 
   def subscribed
     @server = Server.find_by(id: params[:server_id])
-    unless @server && current_user && ServerPolicy.new(current_user, @server).show?
+    unless @server && current_user && Wokku.config.server_terminal_allowed.call(current_user, @server)
       reject
       return
     end

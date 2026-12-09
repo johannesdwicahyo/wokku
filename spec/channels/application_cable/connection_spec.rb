@@ -78,4 +78,20 @@ RSpec.describe ApplicationCable::Connection, type: :channel do
       }.to have_rejected_connection
     end
   end
+
+  describe "cable_identity hook" do
+    after { Wokku.config.cable_identity = nil }
+
+    it "uses the hook's object when bearer and warden give nothing" do
+      identity = Struct.new(:id).new(1)
+      Wokku.config.cable_identity = ->(_env) { identity }
+      connect
+      expect(connection.current_user).to eq(identity)
+    end
+
+    it "rejects when the hook returns nil" do
+      Wokku.config.cable_identity = ->(_env) { nil }
+      expect { connect }.to have_rejected_connection
+    end
+  end
 end
