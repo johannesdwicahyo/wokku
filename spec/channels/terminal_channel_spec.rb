@@ -181,6 +181,36 @@ RSpec.describe TerminalChannel, type: :channel do
       end
     end
 
+    context "with a hook that allows everything" do
+      before { Wokku.config.server_terminal_allowed = ->(*) { true } }
+
+      after { Wokku.config.server_terminal_allowed = nil }
+
+      it "still refuses a non-admin User a shell" do
+        stub_connection current_user: member
+        subscribe(server_id: server.id)
+        perform :receive, { "type" => "start", "mode" => "shell" }
+        expect(broadcasts).to include(hash_including(type: "error", message: "shell mode requires admin role"))
+        expect(TerminalSession).not_to have_received(:new)
+      end
+
+      it "gives an admin User a shell" do
+        perform :receive, { "type" => "start", "mode" => "shell" }
+        join_thread
+        expect(broadcasts).to include(hash_including(type: "ready"))
+      end
+
+      it "gives a non-User a shell even when a subscriber raises" do
+        stub_connection current_user: Struct.new(:id).new(7)
+        subscribe(server_id: server.id)
+        sub = ActiveSupport::Notifications.subscribe("terminal_start.wokku") { raise "boom" }
+        expect { perform :receive, { "type" => "start", "mode" => "shell" } }.not_to raise_error
+        join_thread
+        ActiveSupport::Notifications.unsubscribe(sub)
+        expect(broadcasts).to include(hash_including(type: "ready"))
+      end
+    end
+
     it "keeps the existing message for a non-admin User in shell mode" do
       stub_connection current_user: member
       subscribe(server_id: server.id)
