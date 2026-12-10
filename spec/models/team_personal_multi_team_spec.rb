@@ -47,5 +47,12 @@ RSpec.describe Team, "personal + multi-team additions (PR A)" do
     it "returns the user's :personal team" do
       expect(user.personal_team).to eq(teams(:one))
     end
+
+    it "prefers the personal team the user owns over an older one they only joined" do
+      other = create(:user)
+      older = Team.create!(kind: :personal, owner: other, name: "Older personal", created_at: 10.years.ago)
+      TeamMembership.create!(team: older, user: user, role: :admin)
+      expect(user.reload.personal_team).to eq(teams(:one))
+    end
   end
 end
