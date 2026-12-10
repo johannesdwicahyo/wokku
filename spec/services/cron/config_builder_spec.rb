@@ -39,11 +39,18 @@ RSpec.describe Cron::ConfigBuilder do
     tenant = create(:database_service, server: server, service_type: "postgres",
                     shared: true, parent_service: parent, status: :running)
     create(:app_database, app_record: app, database_service: tenant)
+    maria_parent = create(:database_service, server: server, name: "dokku-shared-mariadb",
+                          service_type: "mariadb", tier_name: "shared_host", shared: false, status: :running)
+    maria_tenant = create(:database_service, server: server, service_type: "mariadb",
+                          shared: true, parent_service: maria_parent, status: :running)
+    create(:app_database, app_record: app, database_service: maria_tenant)
     create(:scheduled_task, app_record: app, enabled: true)
 
     e = described_class.new(server).as_json["entries"].first
     expect(e["networks"]).to eq(Networks.for_app(app))
     expect(e["networks"] & Networks::SHARED_PARENT_NAMES).to be_empty
+    expect(e["networks"]).not_to include("dokku-shared-mariadb")
+    expect(e["networks"]).to eq([ "wokku-services", "wokku-team-#{app.team.id}" ])
   end
 
   it "has a stable version that changes only with content" do
