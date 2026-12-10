@@ -23,15 +23,19 @@ module Networks
   end
 
   def for_datastore(db)
-    teams =
-      if SHARED_PARENT_NAMES.include?(db.name)
-        db.child_services.reject { |c| SKIP_STATUSES.include?(c.status) }.flat_map { |c| teams_of(c) }
-      else
-        teams_of(db)
-      end
-    nets = teams.compact.map { |t| for_team(t) }
+    dbs = SHARED_PARENT_NAMES.include?(db.name) ? db.child_services.reject { |c| SKIP_STATUSES.include?(c.status) } : [ db ]
+    nets = dbs.flat_map { |d| teams_of(d) }.compact.map { |t| for_team(t) }
+    # Apps keep running on their old team network until a converge succeeds;
+    # don't let a reconcile detach it from under them.
+    nets += dbs.flat_map { |d| d.app_records.flat_map { |a| running_networks(a) } }
     nets << LEGACY if legacy_attach?
     nets.uniq.sort
+  end
+
+  # Team networks the app's tasks are on: from its latest SUCCEEDED converge.
+  def running_networks(app)
+    op = app.lifecycle_ops.where(kind: "stack.converge", status: :succeeded).order(:created_at, :id).last
+    Array(op&.params&.dig("networks")).grep(/\Awokku-team-/)
   end
 
   # service.create/ensure params. The key is ALWAYS present: `networks: []`

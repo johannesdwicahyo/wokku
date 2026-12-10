@@ -71,4 +71,49 @@ RSpec.describe Networks do
       expect(described_class.for_datastore(db)).to eq([ "wokku-services" ])
     end
   end
+
+  describe "running networks of linked apps (legacy off)" do
+    before { legacy("0") }
+
+    let(:db) { create(:database_service, server: server, service_type: "postgres", status: :running) }
+    let(:app) { create(:app_record, server: server, team: team_b) }
+
+    def converge(app, nets, status: :succeeded, at: Time.current)
+      create(:lifecycle_op, app_record: app, server: server, kind: "stack.converge", status: status,
+                            params: { "networks" => nets }, created_at: at)
+    end
+
+    before { create(:app_database, app_record: app, database_service: db) }
+
+    it "keeps the old team network while the app still runs on it" do
+      converge(app, [ net(team_a) ])
+      expect(described_class.for_datastore(db)).to eq([ net(team_a), net(team_b) ].sort)
+    end
+
+    it "drops it after a newer succeeded converge carries only the new team" do
+      converge(app, [ net(team_a) ], at: 2.minutes.ago)
+      converge(app, [ net(team_b) ], at: 1.minute.ago)
+      expect(described_class.for_datastore(db)).to eq([ net(team_b) ])
+    end
+
+    it "ignores failed converges" do
+      converge(app, [ net(team_a) ], status: :failed)
+      expect(described_class.for_datastore(db)).to eq([ net(team_b) ])
+    end
+
+    it "ignores the legacy network in the converge params" do
+      converge(app, [ net(team_b), "wokku-services" ])
+      expect(described_class.for_datastore(db)).to eq([ net(team_b) ])
+    end
+
+    it "holds for a shared parent through a tenant's app" do
+      parent = create(:database_service, server: server, name: "dokku-shared-postgres",
+                      service_type: "postgres", tier_name: "shared_host", shared: false, status: :running)
+      child = create(:database_service, server: server, service_type: "postgres", shared: true,
+                     parent_service: parent, status: :running)
+      create(:app_database, app_record: app, database_service: child)
+      converge(app, [ net(team_a) ])
+      expect(described_class.for_datastore(parent)).to eq([ net(team_a), net(team_b) ].sort)
+    end
+  end
 end

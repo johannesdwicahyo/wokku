@@ -41,4 +41,20 @@ RSpec.describe ApplyResourcesJob do
     expect_any_instance_of(AppRecord).not_to receive(:broadcast_action_toast)
     expect { described_class.perform_now(app.id) }.not_to raise_error
   end
+
+  %i[sleeping stopped].each do |state|
+    it "converges a #{state} app on the stop formation without starting it" do
+      allow(app).to receive(:stopped?).and_return(state == :stopped)
+      allow(app).to receive(:sleeping?).and_return(state == :sleeping)
+      allow(AppRecord).to receive(:find_by).with(id: app.id).and_return(app)
+      allow(Lifecycle::Ops).to receive(:stop_formation).with(app).and_return({ "web" => 0 })
+      expect(Lifecycle::Ops).to receive(:converge!).with(app, formation: { "web" => 0 }, allow_empty: true)
+      described_class.perform_now(app.id)
+    end
+  end
+
+  it "converges a running app with no idle options" do
+    expect(Lifecycle::Ops).to receive(:converge!).with(app)
+    described_class.perform_now(app.id)
+  end
 end

@@ -11,7 +11,9 @@ class ApplyResourcesJob < ApplicationJob
 
     error = nil
     begin
-      Lifecycle::Ops.converge!(app)
+      # Never starts a stopped or sleeping app (transfer re-converges those too).
+      idle = (app.stopped? || app.sleeping?) ? { formation: Lifecycle::Ops.stop_formation(app), allow_empty: true } : {}
+      Lifecycle::Ops.converge!(app, **idle)
     rescue StandardError => e
       error = e.message.to_s.lines.first&.strip.presence || e.class.name
       Rails.logger.warn "ApplyResourcesJob failed for #{app.name}: #{e.class}: #{error}"
