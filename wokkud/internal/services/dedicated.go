@@ -257,10 +257,10 @@ func serviceCreate(ctx context.Context, d dockerAPI, containerName string, p Cre
 	}
 
 	nets, _ := desiredNetworks(p)
-	if p.Network == "bridge" && len(p.Networks) == 0 {
+	if p.Network == "bridge" && p.Networks == nil {
 		nets = []string{"bridge"} // legacy explicit bridge
 	}
-	if p.Network == "" && len(p.Networks) == 0 {
+	if p.Network == "" && p.Networks == nil {
 		nets = nil // legacy: no network requested, attach nothing
 	}
 	for _, n := range nets {

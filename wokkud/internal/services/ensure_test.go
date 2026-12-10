@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -314,5 +315,60 @@ func TestEnsureSharedParentRecreateAttachesEveryDesiredNetwork(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(f.calls, "|"), "wokku-services") {
 		t.Fatalf("no wokku-services: %v", f.calls)
+	}
+}
+
+func TestDesiredNetworksExplicitEmptyIsNoop(t *testing.T) {
+	var p CreateParams
+	if err := json.Unmarshal([]byte(`{"networks":[]}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeDocker{
+		existing: map[string]bool{"x": true},
+		inspect:  ContainerInfo{Networks: []string{"wokku-services", "dokku-shared-postgres"}},
+	}
+	res, err := serviceEnsure(context.Background(), f, "x", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != "none" {
+		t.Fatalf("got %q", res.Action)
+	}
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, "NetworkConnect") || strings.HasPrefix(c, "disconnect") {
+			t.Fatalf("explicit empty must do nothing: %v", f.calls)
+		}
+	}
+}
+
+func TestDesiredNetworksDedups(t *testing.T) {
+	f := &fakeDocker{existing: map[string]bool{"x": true}, inspect: ContainerInfo{}}
+	if _, err := serviceEnsure(context.Background(), f, "x", CreateParams{Networks: []string{"wokku-team-A", "wokku-team-A"}}); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, "NetworkConnect(wokku-team-A") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("want 1 connect, got %d: %v", n, f.calls)
+	}
+}
+
+func TestEnsureAttachFailureNeverDetaches(t *testing.T) {
+	f := &fakeDocker{
+		existing: map[string]bool{"x": true},
+		inspect:  ContainerInfo{Networks: []string{"wokku-services"}},
+		failOn:   map[string]error{"NetworkConnect": fmt.Errorf("boom")},
+	}
+	if _, err := serviceEnsure(context.Background(), f, "x", CreateParams{Networks: []string{"wokku-team-A"}}); err == nil {
+		t.Fatal("want error")
+	}
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, "disconnect") {
+			t.Fatalf("must not detach after failed attach: %v", f.calls)
+		}
 	}
 }

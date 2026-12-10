@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"wokku.cloud/wokkud/internal/control"
@@ -41,8 +42,13 @@ type CreateParams struct { // "service.create"
 // desiredNetworks resolves the networks a datastore should join. authoritative
 // means the list is complete, so ensure may detach stale wokku-* networks.
 func desiredNetworks(p CreateParams) (nets []string, authoritative bool) {
-	if len(p.Networks) > 0 {
-		return p.Networks, true
+	if p.Networks != nil { // key present in the JSON (even "[]")
+		for _, n := range p.Networks {
+			if !slices.Contains(nets, n) {
+				nets = append(nets, n)
+			}
+		}
+		return nets, len(nets) > 0 // explicit empty: attach/detach nothing
 	}
 	if p.Network != "" && p.Network != "bridge" {
 		return []string{p.Network}, false
