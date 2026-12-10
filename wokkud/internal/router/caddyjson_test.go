@@ -411,6 +411,9 @@ const renderGolden = `{
       },
       "servers": {
         "wokku": {
+          "client_ip_headers": [
+            "Cf-Connecting-Ip"
+          ],
           "listen": [
             ":8443"
           ],
@@ -432,6 +435,21 @@ const renderGolden = `{
                 },
                 {
                   "handler": "reverse_proxy",
+                  "headers": {
+                    "request": {
+                      "set": {
+                        "Cf-Connecting-Ip": [
+                          "{http.vars.client_ip}"
+                        ],
+                        "X-Forwarded-For": [
+                          "{http.vars.client_ip}"
+                        ],
+                        "X-Real-Ip": [
+                          "{http.vars.client_ip}"
+                        ]
+                      }
+                    }
+                  },
                   "upstreams": [
                     {
                       "dial": "127.0.0.1:20001"
@@ -461,7 +479,34 @@ const renderGolden = `{
                 }
               ]
             }
-          ]
+          ],
+          "trusted_proxies": {
+            "ranges": [
+              "173.245.48.0/20",
+              "103.21.244.0/22",
+              "103.22.200.0/22",
+              "103.31.4.0/22",
+              "141.101.64.0/18",
+              "108.162.192.0/18",
+              "190.93.240.0/20",
+              "188.114.96.0/20",
+              "197.234.240.0/22",
+              "198.41.128.0/17",
+              "162.158.0.0/15",
+              "104.16.0.0/13",
+              "104.24.0.0/14",
+              "172.64.0.0/13",
+              "131.0.72.0/22",
+              "2400:cb00::/32",
+              "2606:4700::/32",
+              "2803:f800::/32",
+              "2405:b500::/32",
+              "2405:8100::/32",
+              "2a06:98c0::/29",
+              "2c0f:f248::/32"
+            ],
+            "source": "static"
+          }
         }
       }
     },
@@ -624,4 +669,28 @@ func TestRenderEnablesPerHostMetrics(t *testing.T) {
 func lastHandler(handle any) map[string]any {
 	hs := handle.([]any)
 	return hs[len(hs)-1].(map[string]any)
+}
+
+// One truthful client IP (2026-12-10): only Cloudflare peers may name the
+// client (CF-Connecting-IP), and the app headers are SET from it, so a
+// request sent straight to the origin can't forge X-Forwarded-For or
+// CF-Connecting-IP. Behaviour verified against a real Caddy v2.11.4.
+func TestRenderTrustsOnlyCloudflareForClientIP(t *testing.T) {
+	m := renderToMap(t, baseCfg(), map[string][]string{"alpha": {"a:1"}})
+	srv := dig(t, m, "apps", "http", "servers", "wokku").(map[string]any)
+	tp := srv["trusted_proxies"].(map[string]any)
+	if tp["source"] != "static" || len(tp["ranges"].([]any)) != len(cloudflareRanges) {
+		t.Fatalf("trusted_proxies = %v", tp)
+	}
+	if h := srv["client_ip_headers"].([]any); len(h) != 1 || h[0] != "Cf-Connecting-Ip" {
+		t.Fatalf("client_ip_headers = %v", h)
+	}
+	for _, r := range appRoutes(t, m) {
+		set := dig(t, lastHandler(dig(t, r.(map[string]any), "handle")), "headers", "request", "set").(map[string]any)
+		for _, k := range []string{"X-Forwarded-For", "X-Real-Ip", "Cf-Connecting-Ip"} {
+			if v := set[k].([]any); len(v) != 1 || v[0] != "{http.vars.client_ip}" {
+				t.Errorf("%s = %v", k, v)
+			}
+		}
+	}
 }
