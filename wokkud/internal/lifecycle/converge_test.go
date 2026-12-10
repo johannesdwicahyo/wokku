@@ -677,3 +677,26 @@ func TestRollsOnlyForTaskReplacingUpdates(t *testing.T) {
 		}
 	}
 }
+
+func TestConvergeEnsuresNetworksBeforeUpdate(t *testing.T) {
+	p := baseParams()
+	f := &fakeSwarm{live: liveFrom(p)}
+	p.DeployID = "d2"
+	p.ImageRef = "127.0.0.1:5000/wokku/blog:d2"
+	p.Networks = []string{"wokku-team-A"}
+	if _, err := Converge(context.Background(), f, p); err != nil {
+		t.Fatal(err)
+	}
+	net, upd := -1, -1
+	for i, c := range f.calls {
+		if c == "net:wokku-team-A" && net < 0 {
+			net = i
+		}
+		if strings.HasPrefix(c, "update:") && upd < 0 {
+			upd = i
+		}
+	}
+	if net < 0 || upd < 0 || net > upd {
+		t.Fatalf("want net:wokku-team-A before first update, calls = %v", f.calls)
+	}
+}

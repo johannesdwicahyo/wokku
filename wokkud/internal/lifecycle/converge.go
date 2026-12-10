@@ -334,9 +334,9 @@ func Converge(ctx context.Context, s swarmAPI, p ConvergeParams) (*ConvergeResul
 
 	res := &ConvergeResult{}
 
-	// Ensure overlay networks exist only when we are about to create at least
-	// one service — an all-idempotent converge must not write, and existing
-	// services already carry their attachments.
+	// Ensure overlay networks exist only when we are about to create or update
+	// at least one service — an all-idempotent converge must not write. An
+	// update may reference a network (e.g. a new per-team one) not yet present.
 	networksEnsured := false
 	ensureNetworks := func() error {
 		if networksEnsured {
@@ -385,6 +385,9 @@ func Converge(ctx context.Context, s swarmAPI, p ConvergeParams) (*ConvergeResul
 			changed = cur.SpecHash != spec.SpecHash()
 		}
 		if changed || p.Restart {
+			if err := ensureNetworks(); err != nil {
+				return nil, err
+			}
 			since := time.Now().Add(-2 * time.Second) // manager clock is this host's; small skew slack
 			if err := s.ServiceUpdate(ctx, spec.Name, spec, p.Restart); err != nil {
 				return nil, err
