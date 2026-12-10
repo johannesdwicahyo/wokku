@@ -24,6 +24,67 @@ RSpec.describe DatastoreReconcileJob, type: :job do
     expect(seen).not_to include(tenant)
   end
 
+  it "sweeps dokku-shared-redis (wokkud has a recreate branch for it now)" do
+    redis = managed(service_type: "redis", tier_name: "shared_host", name: "dokku-shared-redis")
+    seen = []
+    allow(Services::Ops).to receive(:issue_and_wait!) { |a| seen << a[:service]; instance_double("ServiceOp", succeeded?: true) }
+    described_class.perform_now
+    expect(seen).to include(redis)
+  end
+
+  it "sends the shared parent its team networks instead of {}" do
+    parent = managed(service_type: "postgres", tier_name: "shared_host", name: "dokku-shared-postgres")
+    captured = nil
+    allow(Services::Ops).to receive(:issue_and_wait!) do |service:, params:, **|
+      captured = params if service == parent
+      instance_double("ServiceOp", succeeded?: true)
+    end
+    described_class.perform_now
+    expect(captured).to eq(networks: Networks.for_datastore(parent), network: Networks::LEGACY)
+  end
+
+  it "sends a dedicated service its networks" do
+    db = managed(service_type: "postgres", tier_name: "basic", name: "net-db")
+    captured = nil
+    allow(Services::Ops).to receive(:issue_and_wait!) do |params:, **|
+      captured = params
+      instance_double("ServiceOp", succeeded?: true)
+    end
+    described_class.perform_now
+    expect(captured[:networks]).to eq(Networks.for_datastore(db))
+  end
+
+  it "keeps an empty networks list in the stored op params for an orphan with legacy off" do
+    managed(service_type: "postgres", tier_name: "basic", name: "orphan-db")
+    allow(Networks).to receive(:legacy_attach?).and_return(false)
+    allow(Services::Ops).to receive(:issue_and_wait!) do |service:, kind:, params:, **|
+      ServiceOp.create!(database_service: service, server: service.server, kind: kind, params: params)
+      instance_double("ServiceOp", succeeded?: true)
+    end
+    described_class.perform_now
+    expect(ServiceOp.last.reload.params).to include("networks" => [])
+    expect(ServiceOp.last.params).not_to have_key("network")
+  end
+
+  describe "#perform(id)" do
+    it "issues exactly one ensure for that service" do
+      db = managed(service_type: "postgres", tier_name: "basic", name: "one-db")
+      managed(service_type: "postgres", tier_name: "basic", name: "other-db")
+      allow(Services::Ops).to receive(:issue_and_wait!).and_return(instance_double("ServiceOp", succeeded?: true))
+      described_class.perform_now(db.id)
+      expect(Services::Ops).to have_received(:issue_and_wait!).once.with(hash_including(service: db))
+    end
+
+    it "does nothing for a service that owns no container" do
+      parent = managed(service_type: "postgres", tier_name: "shared_host", name: "dokku-shared-postgres")
+      tenant = managed(service_type: "postgres", tier_name: "shared_free", name: "t-pg-shared-abc",
+                       shared: true, parent_service: parent)
+      allow(Services::Ops).to receive(:issue_and_wait!)
+      described_class.perform_now(tenant.id)
+      expect(Services::Ops).not_to have_received(:issue_and_wait!)
+    end
+  end
+
   it "skips engines wokkud can't run instead of raising every sweep" do
     es = managed(service_type: "postgres", tier_name: "basic", name: "old-es")
     es.update_column(:service_type, "elasticsearch")

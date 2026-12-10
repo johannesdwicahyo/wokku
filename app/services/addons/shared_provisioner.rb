@@ -206,7 +206,7 @@ module Addons
     # loudly (data_dir_missing) — that's an incident, not an attach problem.
     def ensure_parent_on_overlay!(parent)
       raise UnsupportedEngine, "parent #{parent.name} is not wokkud-managed — cannot ensure overlay attachment" unless parent.wokkud_managed?
-      Services::Ops.issue_and_wait!(service: parent, kind: "service.ensure", params: {})
+      Services::Ops.issue_and_wait!(service: parent, kind: "service.ensure", params: Networks.ensure_params(parent))
     end
   end
 end

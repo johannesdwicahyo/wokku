@@ -25,6 +25,12 @@ class AppOwnershipTransfer
       @app.update!(team: target_team, created_by_id: @target_user.id)
     end
 
+    # Re-converge onto the new team's network, and re-attach each datastore.
+    ApplyResourcesJob.perform_later(@app.id)
+    @app.database_services.each do |db|
+      [ db.id, db.parent_service_id ].compact.each { |id| DatastoreReconcileJob.perform_later(id) }
+    end
+
     Result.new(ok?: true, error: nil)
   rescue ActiveRecord::RecordInvalid => e
     Result.new(ok?: false, error: e.message)

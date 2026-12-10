@@ -34,6 +34,12 @@ module Networks
     nets.uniq.sort
   end
 
+  # service.create/ensure params. The key is ALWAYS present: `networks: []`
+  # means "change nothing" to the agent, an absent key means "legacy attach".
+  def ensure_params(db)
+    { networks: for_datastore(db) }.merge(legacy_attach? ? { network: LEGACY } : {})
+  end
+
   def teams_of(db)
     db.app_records.map(&:team) + [ db.billing_team ]
   end

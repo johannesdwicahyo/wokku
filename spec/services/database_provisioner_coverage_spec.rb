@@ -102,7 +102,7 @@ RSpec.describe DatabaseProvisioner do
       described_class.new(app: app, service_type: "postgres", tier: "shared_free").call
 
       expect(Services::Ops).to have_received(:issue_and_wait!)
-        .with(service: parent, kind: "service.ensure", params: {})
+        .with(service: parent, kind: "service.ensure", params: Networks.ensure_params(parent))
     end
 
     it "raises loudly when the parent is not wokkud-managed" do

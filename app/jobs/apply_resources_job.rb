@@ -16,8 +16,12 @@ class ApplyResourcesJob < ApplicationJob
       error = e.message.to_s.lines.first&.strip.presence || e.class.name
       Rails.logger.warn "ApplyResourcesJob failed for #{app.name}: #{e.class}: #{error}"
     ensure
-      app.update(pending_action: nil) if app.pending_action == "resize"
+      resize = app.pending_action == "resize"
+      app.update(pending_action: nil) if resize
     end
+
+    # Other callers (ownership transfer) converge silently; only a resize toasts.
+    return unless resize
 
     if error
       app.broadcast_action_toast(level: "error", message: "#{app.name} resize failed — #{error}")

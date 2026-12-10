@@ -102,7 +102,7 @@ class DatabaseProvisioner
       image: image_for(db),
       memory_mb: spec["memory_mb"].to_i,
       max_connections: spec["connections"].to_i,
-      network: DEDICATED_NETWORK,
+      **Networks.ensure_params(db),
       volume_path: "/var/lib/dokku/services/#{db.service_type}/#{db.name}/data",
       admin_pass: "", # inert on recreate — see method comment (credential boundary)
       database: db.service_type == "redis" ? "" : db.dedicated_db_name
@@ -360,7 +360,7 @@ class DatabaseProvisioner
         memory_mb: db.memory_mb || spec["memory_mb"].to_i,
         cpu: db.cpu&.to_f,
         max_connections: db.memory_mb ? db.max_connections_for_shape : spec["connections"].to_i,
-        network: DEDICATED_NETWORK,
+        **Networks.ensure_params(db),
         volume_path: "/var/lib/dokku/services/#{@service_type}/#{name}/data",
         admin_pass: admin_pass,
         # Task 10: the engine creates this application database on first boot
@@ -459,7 +459,7 @@ class DatabaseProvisioner
 
   def ensure_shared_parent!(parent)
     raise Error, "shared parent #{parent.name} is not wokkud-managed — cannot ensure overlay attachment" unless parent.wokkud_managed?
-    Services::Ops.issue_and_wait!(service: parent, kind: "service.ensure", params: {})
+    Services::Ops.issue_and_wait!(service: parent, kind: "service.ensure", params: Networks.ensure_params(parent))
   end
 
   # Only keys the app doesn't have yet — see .shared_sql_env.

@@ -27,4 +27,18 @@ RSpec.describe ApplyResourcesJob do
     expect { described_class.perform_now(app.id) }.not_to raise_error
     expect(app.reload.pending_action).to be_nil
   end
+
+  it "converges silently (no toast, flag untouched) when not a resize" do
+    app.update!(pending_action: nil)
+    expect(Lifecycle::Ops).to receive(:converge!).with(app)
+    expect_any_instance_of(AppRecord).not_to receive(:broadcast_action_toast)
+    described_class.perform_now(app.id)
+  end
+
+  it "logs a failed silent converge without toasting" do
+    app.update!(pending_action: nil)
+    allow(Lifecycle::Ops).to receive(:converge!).and_raise(ArgumentError, "no image")
+    expect_any_instance_of(AppRecord).not_to receive(:broadcast_action_toast)
+    expect { described_class.perform_now(app.id) }.not_to raise_error
+  end
 end
