@@ -20,6 +20,7 @@ import (
 	"wokku.cloud/wokkud/internal/cronrun"
 	"wokku.cloud/wokkud/internal/dockermon"
 	"wokku.cloud/wokkud/internal/lifecycle"
+	"wokku.cloud/wokkud/internal/portguard"
 	"wokku.cloud/wokkud/internal/registry"
 	"wokku.cloud/wokkud/internal/router"
 	"wokku.cloud/wokkud/internal/scanner"
@@ -109,6 +110,25 @@ func main() {
 			}
 		})
 	}
+
+	// Port guard: own goroutine so an iptables call stuck on the xtables
+	// lock can never stall heartbeats.
+	guardOn := os.Getenv("WOKKUD_PORT_GUARD") != "off"
+	go func() {
+		// ponytail: re-ensured on a ticker because a reboot flushes iptables.
+		t := time.NewTicker(60 * time.Second)
+		defer t.Stop()
+		for {
+			if err := portguard.Apply(portguard.ExecRunner, guardOn, builder.BuilderUID); err != nil {
+				log.Printf("wokkud: %v", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
 
 	// Loop 1: heartbeat. Fires immediately, then every cfg.Interval.
 	log.Printf("wokkud %s → %s every %s", Version, cfg.URL, cfg.Interval)

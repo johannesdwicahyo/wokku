@@ -23,7 +23,7 @@ const (
 	apparmorProfilePath   = "/etc/apparmor.d/" + apparmorProfileName
 	// The daemon's host uid and the host uid range build processes map into.
 	// Never uid 1000: on our hosts that's a real login (with sudo).
-	builderUID  = 61000
+	BuilderUID  = 61000
 	subIDStart  = 3000000
 	subIDLength = 65536
 )
@@ -46,7 +46,7 @@ profile ` + apparmorProfileName + ` flags=(unconfined) {
 // iproute2 instead of busybox ip, iptables for the in-namespace bridge), a
 // dedicated uid + subordinate range, and the buildkitd config baked in.
 func rootlessImageDockerfile(pushRef string) string {
-	uid := fmt.Sprint(builderUID)
+	uid := fmt.Sprint(BuilderUID)
 	cfg := strings.NewReplacer(`"`, `\"`, "\n", `\n`, "%", "%%").Replace(buildkitdConfig(pushRef))
 	return "FROM " + buildkitRootlessImage + "\n" +
 		"USER root\n" +
