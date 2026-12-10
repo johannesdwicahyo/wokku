@@ -4,6 +4,7 @@
 package portguard
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os/exec"
@@ -23,6 +24,13 @@ const (
 	dnat       = "-m conntrack --ctstate DNAT --ctorigdstport 20000:29999 -j DROP"
 	maxDeletes = 10
 )
+
+// absent reports whether err is iptables' "rule not present" (exit 1); any
+// other failure (lock timeout = 4, etc.) must not be read as absence.
+func absent(err error) bool {
+	var ee interface{ ExitCode() int }
+	return errors.As(err, &ee) && ee.ExitCode() == 1
+}
 
 var loggedMissing atomic.Bool
 
@@ -54,7 +62,12 @@ func Apply(run Runner, enabled bool, builderUID int) error {
 			return append(a, spec...)
 		}
 		if enabled {
-			if run(r.bin, argv("-C")...) == nil {
+			cerr := run(r.bin, argv("-C")...)
+			if cerr == nil {
+				continue
+			}
+			if !absent(cerr) {
+				errs = append(errs, fmt.Sprintf("%s check %s: %v", r.bin, r.chain, cerr))
 				continue
 			}
 			if err := run(r.bin, argv("-I", "1")...); err != nil {
@@ -64,7 +77,14 @@ func Apply(run Runner, enabled bool, builderUID int) error {
 			log.Printf("wokkud: portguard: inserted %s rule in %s", r.bin, r.chain)
 			continue
 		}
-		for i := 0; i < maxDeletes && run(r.bin, argv("-C")...) == nil; i++ {
+		for i := 0; i < maxDeletes; i++ {
+			cerr := run(r.bin, argv("-C")...)
+			if cerr != nil {
+				if !absent(cerr) {
+					errs = append(errs, fmt.Sprintf("%s check %s: %v", r.bin, r.chain, cerr))
+				}
+				break
+			}
 			if err := run(r.bin, argv("-D")...); err != nil {
 				errs = append(errs, fmt.Sprintf("%s delete %s: %v", r.bin, r.chain, err))
 				break
