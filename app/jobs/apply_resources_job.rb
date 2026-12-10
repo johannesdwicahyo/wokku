@@ -2,7 +2,10 @@ class ApplyResourcesJob < ApplicationJob
   queue_as :default
 
   # A transfer's converge must not be lost when the app is mid-deploy.
-  retry_on Lifecycle::Ops::Busy, wait: 30.seconds, attempts: 5
+  # Out of attempts: clear the flag so the "Resizing…" banner can't wedge.
+  retry_on Lifecycle::Ops::Busy, wait: 30.seconds, attempts: 5 do |job, _error|
+    AppRecord.where(id: job.arguments.first, pending_action: "resize").update_all(pending_action: nil)
+  end
 
   # Push per-process resources in one declarative stack.converge (converge
   # reads each process's allocation — Lifecycle::Ops.resources_for). No forced

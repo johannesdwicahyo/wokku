@@ -18,6 +18,14 @@ RSpec.describe ApplyResourcesJob do
     expect(app.reload.pending_action).to eq("resize")
   end
 
+  it "clears the pending flag once Busy retries are exhausted" do
+    allow(Lifecycle::Ops).to receive(:converge!).and_raise(Lifecycle::Ops::Busy, app)
+    job = described_class.new(app.id)
+    job.exception_executions = { "[Lifecycle::Ops::Busy]" => 4 }
+    job.perform_now
+    expect(app.reload.pending_action).to be_nil
+  end
+
   it "no-ops on a deleted app" do
     expect { described_class.perform_now(SecureRandom.uuid) }.not_to raise_error
   end

@@ -34,11 +34,11 @@ RSpec.describe ApplyDynoTierJob, type: :job do
   # M1: Busy is a SIBLING of Failed/Timeout, not a subclass — a resize racing
   # the post-deploy prune window (or any other in-flight op) must be handled
   # exactly like Failed, not wedge the scaling page's "Resizing…" banner forever.
-  it "handles Lifecycle::Ops::Busy the same as Failed — clears pending_action, no raise" do
+  it "handles Lifecycle::Ops::Busy without raising — ApplyResourcesJob retries and keeps pending_action" do
     app.update!(pending_action: "resize")
     allow(Lifecycle::Ops).to receive(:converge!).and_raise(Lifecycle::Ops::Busy.new(app))
 
     expect { described_class.perform_now(allocation.id) }.not_to raise_error
-    expect(app.reload.pending_action).to be_nil
+    expect(app.reload.pending_action).to eq("resize")
   end
 end
