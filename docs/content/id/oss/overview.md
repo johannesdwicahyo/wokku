@@ -70,6 +70,10 @@ Jalankan ulang installer. Installer akan menarik kode terbaru dan mem-build ulan
 sudo bash /opt/wokku/install.sh
 ```
 
+## Jaringan per tim
+
+**Jaringan per tim.** Install baru memisahkan setiap tim di jaringannya sendiri. Untuk mengganti install yang sudah di-upgrade: jalankan `docker compose exec web bin/rails wokku:networks:reconverge`, set `WOKKU_NETWORK_LEGACY_ATTACH=0` di `.env`, jalankan `docker compose up -d`, lalu jalankan reconverge sekali lagi.
+
 ## Menambah server
 
 Lihat [Menghubungkan Server](/docs/oss/connect-server).

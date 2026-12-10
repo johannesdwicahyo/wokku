@@ -81,6 +81,8 @@ SECRET_KEY_BASE=$(openssl rand -hex 64)
 WOKKU_CANONICAL_DOMAIN=${WOKKU_CANONICAL_DOMAIN:-${PUBLIC_IP}.sslip.io}
 # Only someone with this token can create the admin account at /setup.
 WOKKU_SETUP_TOKEN=$(openssl rand -hex 16)
+# Fresh installs isolate each team on its own network from day one.
+WOKKU_NETWORK_LEGACY_ATTACH=0
 
 # Email (password resets, team invites, alerts). Without SMTP_ADDRESS no
 # email is sent. Any SMTP provider works; then: docker compose up -d

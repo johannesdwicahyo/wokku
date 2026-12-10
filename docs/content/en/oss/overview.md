@@ -70,6 +70,10 @@ Re-run the installer. It pulls the latest code and rebuilds:
 sudo bash /opt/wokku/install.sh
 ```
 
+## Per-team networks
+
+**Per-team networks.** New installs isolate each team on its own network. To switch an upgraded install: run `docker compose exec web bin/rails wokku:networks:reconverge`, set `WOKKU_NETWORK_LEGACY_ATTACH=0` in `.env`, `docker compose up -d`, then run the reconverge again.
+
 ## Add more servers
 
 See [Connect a Server](/docs/oss/connect-server).
