@@ -23,7 +23,6 @@ module Cron
     def entries
       @entries ||= ScheduledTask.for_sync
         .joins(:app_record).where(app_records: { server_id: @server.id })
-        .includes(app_record: { database_services: :parent_service })
         .filter_map do |task|
           app = task.app_record
           deploy = app.deploys.where(status: :succeeded).order(created_at: :desc).first

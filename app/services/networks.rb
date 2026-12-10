@@ -15,11 +15,12 @@ module Networks
   end
 
   def for_team(team)
-    "wokku-team-#{team.id}"
+    "wokku-team-#{team.respond_to?(:id) ? team.id : team}"
   end
 
   def for_app(app)
-    ([ for_team(app.team) ] + (legacy_attach? ? [ LEGACY ] : [])).sort
+    # team_id, not app.team: no per-app team load (cron heartbeat).
+    ([ for_team(app.team_id) ] + (legacy_attach? ? [ LEGACY ] : [])).sort
   end
 
   def for_datastore(db)

@@ -24,7 +24,7 @@ RSpec.describe "wokku:networks:reconverge" do
     task = Rake::Task["wokku:networks:reconverge"]
     task.reenable
     old = $stdout
-    $stdout = StringIO.new
+    $stdout = StringIO.new.tap { _1.sync = false }
     begin
       task.invoke
       $stdout.string
@@ -34,9 +34,31 @@ RSpec.describe "wokku:networks:reconverge" do
   end
 
   around do |ex|
-    old = ENV["DRY_RUN"]
+    old = ENV.values_at("DRY_RUN", "BATCH")
     ex.run
-    ENV["DRY_RUN"] = old
+    ENV["DRY_RUN"], ENV["BATCH"] = old
+  end
+
+  it "reconverges a crashed app with an image" do
+    crashed = create(:app_record, status: :crashed)
+    out = run
+    expect(Lifecycle::Ops).to have_received(:converge!).with(crashed)
+    expect(out.lines.last.strip).to eq("reconverged 2, failed 1, skipped #{1 + others}")
+  end
+
+  %w[0 abc -5 99999].each do |v|
+    it "tolerates BATCH=#{v}" do
+      ENV["BATCH"] = v
+      expect { run }.not_to raise_error
+      expect(Lifecycle::Ops).to have_received(:converge!).with(good)
+    end
+  end
+
+  it "syncs stdout while running" do
+    synced = nil
+    allow(Lifecycle::Ops).to receive(:converge!) { synced = $stdout.sync }
+    run
+    expect(synced).to be(true)
   end
 
   it "reconverges running apps, continues past failures, skips the rest" do

@@ -11,10 +11,11 @@ RSpec.describe ApplyResourcesJob do
     expect(app.reload.pending_action).to be_nil
   end
 
-  it "survives a failed converge and still clears the flag" do
+  it "re-enqueues on Busy without toasting or clearing the pending flag" do
     allow(Lifecycle::Ops).to receive(:converge!).and_raise(Lifecycle::Ops::Busy, app)
-    described_class.perform_now(app.id)
-    expect(app.reload.pending_action).to be_nil
+    expect_any_instance_of(AppRecord).not_to receive(:broadcast_action_toast)
+    expect { described_class.perform_now(app.id) }.to have_enqueued_job(described_class).with(app.id)
+    expect(app.reload.pending_action).to eq("resize")
   end
 
   it "no-ops on a deleted app" do

@@ -60,4 +60,17 @@ RSpec.describe Cron::ConfigBuilder do
     create(:scheduled_task, app_record: app, enabled: true, command: "other")
     expect(described_class.new(server).version).not_to eq(v1)
   end
+
+  it "does not load the team once per scheduled task" do
+    build = lambda do |n|
+      n.times { create(:scheduled_task, app_record: create(:app_record, server: server), enabled: true) }
+      teams = 0
+      sub = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, pl| teams += 1 if pl[:sql].match?(/FROM "teams"/) && !pl[:cached] }
+      described_class.new(server).as_json
+      ActiveSupport::Notifications.unsubscribe(sub)
+      teams
+    end
+    one = build.call(1)
+    expect(build.call(3)).to eq(one)
+  end
 end
