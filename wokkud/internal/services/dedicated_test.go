@@ -108,6 +108,14 @@ func (f *fakeDocker) NetworkConnect(ctx context.Context, networkName, name strin
 	return nil
 }
 
+func (f *fakeDocker) NetworkDisconnect(ctx context.Context, networkName, name string) error {
+	if err := f.fail("NetworkDisconnect"); err != nil {
+		return err
+	}
+	f.calls = append(f.calls, fmt.Sprintf("disconnect %s %s", networkName, name))
+	return nil
+}
+
 func (f *fakeDocker) NetworkEnsure(ctx context.Context, name string) error {
 	f.calls = append(f.calls, fmt.Sprintf("NetworkEnsure(%s)", name))
 	return f.fail("NetworkEnsure")

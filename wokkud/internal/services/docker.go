@@ -102,7 +102,10 @@ type dockerAPI interface {
 	// (false, err) so callers never mistake a broken socket for "missing".
 	ContainerExists(ctx context.Context, name string) (bool, error)
 	NetworkConnect(ctx context.Context, networkName, name string, aliases ...string) error
-	// NetworkEnsure creates the named user-defined bridge network if it
+	// NetworkDisconnect detaches the container from the network. A missing
+	// network or container is not an error (already detached).
+	NetworkDisconnect(ctx context.Context, networkName, name string) error
+	// NetworkEnsure creates the named attachable overlay network if it
 	// doesn't exist (B4 gate 3: the default bridge has no DNS, so
 	// hostname DSNs only resolve on a user-defined network).
 	NetworkEnsure(ctx context.Context, name string) error
@@ -249,11 +252,19 @@ func (r *realDockerAPI) NetworkConnect(ctx context.Context, networkName, name st
 	return r.cli.NetworkConnect(ctx, networkName, name, &network.EndpointSettings{Aliases: aliases})
 }
 
+func (r *realDockerAPI) NetworkDisconnect(ctx context.Context, networkName, name string) error {
+	err := r.cli.NetworkDisconnect(ctx, networkName, name, false)
+	if errdefs.IsNotFound(err) {
+		return nil
+	}
+	return err
+}
+
 func (r *realDockerAPI) NetworkEnsure(ctx context.Context, name string) error {
 	if _, err := r.cli.NetworkInspect(ctx, name, network.InspectOptions{}); err == nil {
 		return nil
 	}
-	_, err := r.cli.NetworkCreate(ctx, name, network.CreateOptions{Driver: "bridge"})
+	_, err := r.cli.NetworkCreate(ctx, name, network.CreateOptions{Driver: "overlay", Attachable: true})
 	if err != nil && strings.Contains(err.Error(), "already exists") {
 		return nil // lost a create race — the network exists, which is all we need
 	}
