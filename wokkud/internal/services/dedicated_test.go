@@ -397,7 +397,7 @@ func TestServiceSetLimitsPostgresAltersAndRestarts(t *testing.T) {
 	}
 	want := []string{
 		"ContainerUpdate(dokku.postgres.mydb,512)",
-		"Exec(dokku.postgres.mydb,[psql -U postgres -c ALTER SYSTEM SET max_connections = 100;])",
+		"Exec(dokku.postgres.mydb,[psql -U postgres -c ALTER SYSTEM SET max_connections = 100; -c ALTER SYSTEM SET tcp_keepalives_idle = 60; -c ALTER SYSTEM SET tcp_keepalives_interval = 10; -c ALTER SYSTEM SET tcp_keepalives_count = 6;])",
 		"ContainerRestart(dokku.postgres.mydb)",
 	}
 	if len(f.calls) != len(want) {
