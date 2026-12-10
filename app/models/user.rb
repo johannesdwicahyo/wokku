@@ -242,8 +242,12 @@ class User < ApplicationRecord
   # user's personal workspace. After backfill every existing user has
   # exactly one team kind: :personal. PR B will resolve current_team
   # from session and fall back here.
+  # Owned first: joining someone else's older personal team (e.g. as its
+  # admin) must not hijack your own workspace, plan and billing.
   def personal_team
-    teams.where(kind: "personal").order(:created_at).first || teams.order(:created_at).first
+    owned_teams.where(kind: "personal").order(:created_at).first ||
+      teams.where(kind: "personal").order(:created_at).first ||
+      teams.order(:created_at).first
   end
 
   # Idempotently ensure the user has a personal team (created on first

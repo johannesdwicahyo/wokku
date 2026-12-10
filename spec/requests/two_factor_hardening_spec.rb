@@ -157,6 +157,7 @@ RSpec.describe "2FA hardening", type: :request do
       Rack::Attack.enabled = true
       Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
       Rack::Attack.reset!
+      freeze_time # a burst straddling a minute boundary splits the throttle window
     end
 
     after do
