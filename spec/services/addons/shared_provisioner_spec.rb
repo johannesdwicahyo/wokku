@@ -133,7 +133,8 @@ RSpec.describe Addons::SharedProvisioner do
           it "ensures the parent joins the wokku-services overlay (the DSN host's only resolvable network)" do
             described_class.new(app: app, engine: engine).call
             expect(Services::Ops).to have_received(:issue_and_wait!)
-              .with(service: parent, kind: "service.ensure", params: {})
+              .with(service: parent, kind: "service.ensure", params: Networks.ensure_params(parent))
+            expect(Networks.ensure_params(parent)[:networks]).to include(Networks.for_team(app.team))
           end
 
           it "creates a shared DatabaseService row + sets plugin-shape envs + creates app_database alias" do

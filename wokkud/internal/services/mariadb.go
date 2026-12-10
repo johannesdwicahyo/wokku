@@ -203,7 +203,7 @@ func mariadbCheckTenant(ctx context.Context, x execer, container string, t Tenan
 //   - marker, no data dir → data_dir_missing: tenants' data is gone, that is
 //     a human's restore decision (same refusal as shared-postgres).
 //   - data but no marker  → refuse: never boot over data we can't log into.
-func ensureSharedMariadb(ctx context.Context, d dockerAPI) (EnsureResult, error) {
+func ensureSharedMariadb(ctx context.Context, d dockerAPI, p CreateParams) (EnsureResult, error) {
 	dataDir := filepath.Join(sharedMariadbDir, "data")
 	pw, born := readMetaFile(sharedMariadbDir, "ROOT_PASSWORD")
 	action := "recreated"
@@ -254,11 +254,8 @@ func ensureSharedMariadb(ctx context.Context, d dockerAPI) (EnsureResult, error)
 		return EnsureResult{}, fmt.Errorf("container create: %w", err)
 	}
 	// Overlay WITH the alias: tenant DSNs use the container name as host.
-	if err := d.NetworkEnsure(ctx, "wokku-services"); err != nil {
-		return EnsureResult{}, fmt.Errorf("overlay ensure: %w", err)
-	}
-	if err := d.NetworkConnect(ctx, "wokku-services", sharedMariadbContainer, sharedMariadbContainer); err != nil {
-		return EnsureResult{}, fmt.Errorf("overlay attach: %w", err)
+	if err := attachDesired(ctx, d, sharedMariadbContainer, p); err != nil {
+		return EnsureResult{}, err
 	}
 	if err := d.ContainerStart(ctx, sharedMariadbContainer); err != nil {
 		return EnsureResult{}, fmt.Errorf("start: %w", err)

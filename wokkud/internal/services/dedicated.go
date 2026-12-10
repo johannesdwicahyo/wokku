@@ -256,15 +256,22 @@ func serviceCreate(ctx context.Context, d dockerAPI, containerName string, p Cre
 		return fmt.Errorf("container create: %w", err)
 	}
 
-	if p.Network != "" {
+	nets, _ := desiredNetworks(p)
+	if p.Network == "bridge" && p.Networks == nil {
+		nets = []string{"bridge"} // legacy explicit bridge
+	}
+	if p.Network == "" && p.Networks == nil {
+		nets = nil // legacy: no network requested, attach nothing
+	}
+	for _, n := range nets {
 		// User-defined networks are created on demand ("bridge" always
 		// exists and can't be NetworkCreate'd).
-		if p.Network != "bridge" {
-			if err := d.NetworkEnsure(ctx, p.Network); err != nil {
+		if n != "bridge" {
+			if err := d.NetworkEnsure(ctx, n); err != nil {
 				return fmt.Errorf("network ensure: %w", err)
 			}
 		}
-		if err := d.NetworkConnect(ctx, p.Network, containerName, dedicatedAliases(containerName)...); err != nil {
+		if err := d.NetworkConnect(ctx, n, containerName, dedicatedAliases(containerName)...); err != nil {
 			return fmt.Errorf("network connect: %w", err)
 		}
 	}

@@ -15,8 +15,12 @@ class DatastoreReconcileJob < ApplicationJob
 
   ENSURE_TIMEOUT = 120
 
-  def perform
-    container_owning_services.find_each do |db|
+  # No id: full sweep. With an id (a link or transfer changed which teams use
+  # the service): reconcile just that one, if it owns a container.
+  def perform(database_service_id = nil)
+    scope = container_owning_services
+    scope = scope.where(id: database_service_id) if database_service_id
+    scope.find_each do |db|
       reconcile_one(db)
     rescue Services::Ops::Failed => e
       handle_failure(db, e)
@@ -32,11 +36,13 @@ class DatastoreReconcileJob < ApplicationJob
 
   # Services this phase can ensure: every DEDICATED service (its engine is in
   # wokkud's dedicatedEngines) PLUS the one shared parent wokkud has baked-in
-  # constants for (dokku-shared-postgres, dokku-shared-mariadb). Excluded:
+  # constants for (dokku-shared-postgres, dokku-shared-mariadb, dokku-shared-redis;
+  # Networks::SHARED_PARENT_NAMES). Excluded:
   #   - shared TENANTS (tier "shared_free") — a role+DB inside the parent, no
   #     own container; the parent's ensure covers them.
   #   - OTHER shared parents (tier "shared_host", e.g. shared-memcached/minio) —
   #     also wokkud_managed but service.ensure has no recreate branch for them
+  #     (redis has one now, so it is swept)
   #     (not in dedicatedEngines, no baked-in path). Supervising them is a
   #     follow-up (each needs its own ensure branch); ensuring them now would
   #     fail every sweep. Excluding is explicit; a silent false-success is worse.
@@ -48,7 +54,7 @@ class DatastoreReconcileJob < ApplicationJob
   def container_owning_services
     DatabaseService.where(wokkud_managed: true, service_type: DatabaseProvisioner::DEFAULT_IMAGES.keys)
                    .where("tier_name NOT IN (?) OR name IN (?)",
-                          %w[shared_free shared_host], DatabaseProvisioner::SHARED_PARENTS.values)
+                          %w[shared_free shared_host], Networks::SHARED_PARENT_NAMES)
   end
 
   def reconcile_one(db)
@@ -90,11 +96,11 @@ class DatastoreReconcileJob < ApplicationJob
     end
   end
 
-  # Params for service.ensure. The shared parent needs none (wokkud supplies
-  # its baked-in path/image/alias); a dedicated service reuses the same run-spec
-  # DatabaseProvisioner assembles for service.create.
+  # Params for service.ensure. A shared parent needs only its networks (wokkud
+  # supplies its baked-in path/image/alias); a dedicated service reuses the
+  # same run-spec DatabaseProvisioner assembles for service.create.
   def ensure_params(db)
-    return {} if DatabaseProvisioner::SHARED_PARENTS.value?(db.name) # shared parent
+    return Networks.ensure_params(db) if Networks::SHARED_PARENT_NAMES.include?(db.name)
     DatabaseProvisioner.ensure_params_for(db)
   end
 end

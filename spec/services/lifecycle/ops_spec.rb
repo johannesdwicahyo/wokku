@@ -43,7 +43,7 @@ RSpec.describe Lifecycle::Ops do
       expect(params["container_port"]).to eq(app.container_port)
       expect(params["published_port"]).to eq(app.reload.swarm_port)
       expect(params["published_port"]).to be_between(20_000, 29_999)
-      expect(params["networks"]).to eq([ DatabaseProvisioner::DEDICATED_NETWORK ])
+      expect(params["networks"]).to eq(Networks.for_app(app))
       expect(params["restart"]).to eq(false)
       expect(params["tag_from_local"]).to eq(false)
     end
@@ -509,7 +509,7 @@ RSpec.describe Lifecycle::Ops do
       expect(op.kind).to eq("stack.run")
       expect(op.params["image_ref"]).to eq(deploy.wokkud_image_ref)
       expect(op.params["command"]).to eq("/bin/bash -l -c 'exec bin/rails db:migrate'")
-      expect(op.params["networks"]).to eq([ DatabaseProvisioner::DEDICATED_NETWORK ])
+      expect(op.params["networks"]).to eq(Networks.for_app(app))
       expect(op.params["env"]).to include("PORT" => app.container_port.to_s)
     end
 

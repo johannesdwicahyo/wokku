@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // EnsureResult is service.ensure's report body. Action is "none" (already
@@ -35,12 +36,13 @@ func serviceEnsure(ctx context.Context, d dockerAPI, name string, p CreateParams
 	}
 	if exists {
 		// A present container must also be REACHABLE: Swarm tasks resolve
-		// datastore hosts only on the wokku-services overlay, and the
+		// datastore hosts only on the team overlays (wokku-services pre-
+		// per-team), and the
 		// dokku-era shared parents were born on their own bridges (native
 		// apps couldn't reach shared-redis until a manual attach,
 		// 2026-07-22). Idempotent: inspect-first, attach only when absent,
 		// container name as alias (load-bearing for the shared-pg parent).
-		attached, err := ensureOverlayAttachment(ctx, d, name)
+		attached, err := reconcileNetworks(ctx, d, name, p)
 		if err != nil {
 			return EnsureResult{}, fmt.Errorf("overlay attach %s: %w", name, err)
 		}
@@ -51,13 +53,13 @@ func serviceEnsure(ctx context.Context, d dockerAPI, name string, p CreateParams
 	}
 
 	if name == sharedPostgresContainer {
-		return ensureSharedParent(ctx, d)
+		return ensureSharedParent(ctx, d, p)
 	}
 	if name == sharedMariadbContainer {
-		return ensureSharedMariadb(ctx, d)
+		return ensureSharedMariadb(ctx, d, p)
 	}
 	if name == sharedRedisContainer {
-		return ensureSharedRedis(ctx, d)
+		return ensureSharedRedis(ctx, d, p)
 	}
 	return ensureDedicated(ctx, d, name, p)
 }
@@ -113,7 +115,7 @@ var (
 	sharedRedisCmd     = []string{"redis-server", "--appendonly", "yes", "--aclfile", "/data/users.acl"}
 )
 
-func ensureSharedRedis(ctx context.Context, d dockerAPI) (EnsureResult, error) {
+func ensureSharedRedis(ctx context.Context, d dockerAPI, p CreateParams) (EnsureResult, error) {
 	if !dataDirPresent(sharedRedisDataDir) {
 		return EnsureResult{}, errDataDirMissing(sharedRedisContainer, sharedRedisDataDir)
 	}
@@ -136,11 +138,8 @@ func ensureSharedRedis(ctx context.Context, d dockerAPI) (EnsureResult, error) {
 	if err := d.NetworkConnect(ctx, sharedRedisContainer, sharedRedisContainer); err != nil {
 		return EnsureResult{}, fmt.Errorf("bridge attach: %w", err)
 	}
-	if err := d.NetworkEnsure(ctx, "wokku-services"); err != nil {
-		return EnsureResult{}, fmt.Errorf("overlay ensure: %w", err)
-	}
-	if err := d.NetworkConnect(ctx, "wokku-services", sharedRedisContainer, sharedRedisContainer); err != nil {
-		return EnsureResult{}, fmt.Errorf("overlay attach: %w", err)
+	if err := attachDesired(ctx, d, sharedRedisContainer, p); err != nil {
+		return EnsureResult{}, err
 	}
 	if err := d.ContainerStart(ctx, sharedRedisContainer); err != nil {
 		return EnsureResult{}, fmt.Errorf("start: %w", err)
@@ -148,7 +147,7 @@ func ensureSharedRedis(ctx context.Context, d dockerAPI) (EnsureResult, error) {
 	return EnsureResult{Running: true, Action: "recreated"}, nil
 }
 
-func ensureSharedParent(ctx context.Context, d dockerAPI) (EnsureResult, error) {
+func ensureSharedParent(ctx context.Context, d dockerAPI, p CreateParams) (EnsureResult, error) {
 	dataDir := filepath.Join(sharedPostgresMetaDir, "_pgdata")
 	if !dataDirPresent(dataDir) {
 		return EnsureResult{}, errDataDirMissing(sharedPostgresContainer, dataDir)
@@ -166,17 +165,14 @@ func ensureSharedParent(ctx context.Context, d dockerAPI) (EnsureResult, error) 
 	}); err != nil {
 		return EnsureResult{}, fmt.Errorf("container create: %w", err)
 	}
-	// Its own bridge (tenants adopted pre-Swarm), then the wokku-services
-	// overlay WITH the alias Swarm app tasks resolve. The alias is load-bearing:
+	// Its own bridge (tenants adopted pre-Swarm), then the desired
+	// overlays WITH the alias Swarm app tasks resolve. The alias is load-bearing:
 	// without it the container comes back but tenants can't reach it.
 	if err := d.NetworkConnect(ctx, sharedPostgresContainer, sharedPostgresContainer); err != nil {
 		return EnsureResult{}, fmt.Errorf("bridge attach: %w", err)
 	}
-	if err := d.NetworkEnsure(ctx, "wokku-services"); err != nil {
-		return EnsureResult{}, fmt.Errorf("overlay ensure: %w", err)
-	}
-	if err := d.NetworkConnect(ctx, "wokku-services", sharedPostgresContainer, sharedPostgresContainer); err != nil {
-		return EnsureResult{}, fmt.Errorf("overlay attach: %w", err)
+	if err := attachDesired(ctx, d, sharedPostgresContainer, p); err != nil {
+		return EnsureResult{}, err
 	}
 	if err := d.ContainerStart(ctx, sharedPostgresContainer); err != nil {
 		return EnsureResult{}, fmt.Errorf("start: %w", err)
@@ -184,27 +180,65 @@ func ensureSharedParent(ctx context.Context, d dockerAPI) (EnsureResult, error) 
 	return EnsureResult{Running: true, Action: "recreated"}, nil
 }
 
-// ensureOverlayAttachment connects an existing container to the
-// wokku-services overlay (name as alias) when it isn't already on it.
-// Returns whether an attach happened. NetworkEnsure no-ops on the existing
-// overlay — same call ensureSharedParent's recreate path makes.
-func ensureOverlayAttachment(ctx context.Context, d dockerAPI, name string) (bool, error) {
+// attachDesired ensures + connects every desired network with the container
+// name as alias (recreate paths: the container has no networks yet).
+func attachDesired(ctx context.Context, d dockerAPI, name string, p CreateParams) error {
+	nets, _ := desiredNetworks(p)
+	for _, n := range nets {
+		if err := d.NetworkEnsure(ctx, n); err != nil {
+			return fmt.Errorf("overlay ensure: %w", err)
+		}
+		if err := d.NetworkConnect(ctx, n, name, name); err != nil {
+			return fmt.Errorf("overlay attach: %w", err)
+		}
+	}
+	return nil
+}
+
+// reconcileNetworks brings an existing container onto exactly the desired
+// networks: attaches the missing ones first (name + dedicated aliases), then,
+// only when the list is authoritative, detaches every other wokku-* network.
+// Non-wokku networks (dokku-* bridges, bridge, ingress) are never touched.
+// Returns whether anything changed.
+func reconcileNetworks(ctx context.Context, d dockerAPI, name string, p CreateParams) (bool, error) {
 	info, err := d.ContainerInspect(ctx, name)
 	if err != nil {
 		return false, err
 	}
+	want, authoritative := desiredNetworks(p)
+	have := map[string]bool{}
 	for _, n := range info.Networks {
-		if n == "wokku-services" {
-			return false, nil
+		have[n] = true
+	}
+	changed := false
+	for _, n := range want {
+		if have[n] {
+			continue
+		}
+		if err := d.NetworkEnsure(ctx, n); err != nil {
+			return changed, err
+		}
+		if err := d.NetworkConnect(ctx, n, name, dedicatedAliases(name)...); err != nil {
+			return changed, err
+		}
+		changed = true
+	}
+	if !authoritative {
+		return changed, nil
+	}
+	keep := map[string]bool{}
+	for _, n := range want {
+		keep[n] = true
+	}
+	for _, n := range info.Networks {
+		if strings.HasPrefix(n, "wokku-") && !keep[n] {
+			if err := d.NetworkDisconnect(ctx, n, name); err != nil {
+				return changed, err
+			}
+			changed = true
 		}
 	}
-	if err := d.NetworkEnsure(ctx, "wokku-services"); err != nil {
-		return false, err
-	}
-	if err := d.NetworkConnect(ctx, "wokku-services", name, dedicatedAliases(name)...); err != nil {
-		return false, err
-	}
-	return true, nil
+	return changed, nil
 }
 
 // errDataDirMissing → error_code "data_dir_missing": the container is gone AND

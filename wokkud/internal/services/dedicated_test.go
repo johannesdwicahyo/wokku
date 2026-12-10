@@ -108,6 +108,14 @@ func (f *fakeDocker) NetworkConnect(ctx context.Context, networkName, name strin
 	return nil
 }
 
+func (f *fakeDocker) NetworkDisconnect(ctx context.Context, networkName, name string) error {
+	if err := f.fail("NetworkDisconnect"); err != nil {
+		return err
+	}
+	f.calls = append(f.calls, fmt.Sprintf("disconnect %s %s", networkName, name))
+	return nil
+}
+
 func (f *fakeDocker) NetworkEnsure(ctx context.Context, name string) error {
 	f.calls = append(f.calls, fmt.Sprintf("NetworkEnsure(%s)", name))
 	return f.fail("NetworkEnsure")
@@ -1053,6 +1061,22 @@ func TestServiceCreateNoExtensionsRunsNoExtensionSQL(t *testing.T) {
 	for _, c := range f.calls {
 		if strings.Contains(c, "EXTENSION") {
 			t.Fatalf("unexpected extension exec: %s", c)
+		}
+	}
+}
+
+func TestCreateAttachesEveryNetworkWithAliases(t *testing.T) {
+	f := &fakeDocker{}
+	p := CreateParams{ServiceType: "postgres", Image: "postgres:16", AdminPass: "pw", Networks: []string{"wokku-team-A", "wokku-team-B"}}
+	if err := serviceCreate(context.Background(), f, "dokku.postgres.mydb", p); err != nil {
+		t.Fatal(err)
+	}
+	start := idxOf(f.calls, "ContainerStart(dokku.postgres.mydb)")
+	for _, n := range p.Networks {
+		e := idxOf(f.calls, "NetworkEnsure("+n+")")
+		c := idxOf(f.calls, "NetworkConnect("+n+",dokku.postgres.mydb,aliases=dokku.postgres.mydb,dokku-postgres-mydb)")
+		if e < 0 || c < e || start < c {
+			t.Fatalf("%s: want ensure<connect<start: %v", n, f.calls)
 		}
 	}
 }

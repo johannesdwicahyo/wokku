@@ -17,7 +17,7 @@ RSpec.describe Cron::ConfigBuilder do
     expect(e).to eq(
       "id" => task.id, "app" => "myapp", "schedule" => "*/5 * * * *",
       "command" => "exec /bin/bash -l -c bin/rails\\ cleanup", "timeout_seconds" => 900,
-      "image_ref" => deploy.wokkud_image_ref, "networks" => [ "wokku-services" ]
+      "image_ref" => deploy.wokkud_image_ref, "networks" => Networks.for_app(app)
     )
   end
 
@@ -33,16 +33,24 @@ RSpec.describe Cron::ConfigBuilder do
       .to eq([ [ "myapp", "registry/wokku/myapp:adopt-1", "echo hi" ] ])
   end
 
-  it "includes the app's shared-engine networks" do
+  it "cron networks never include a shared parent name" do
     parent = create(:database_service, server: server, name: "dokku-shared-postgres",
                     service_type: "postgres", tier_name: "shared_host", shared: false, status: :running)
     tenant = create(:database_service, server: server, service_type: "postgres",
                     shared: true, parent_service: parent, status: :running)
     create(:app_database, app_record: app, database_service: tenant)
+    maria_parent = create(:database_service, server: server, name: "dokku-shared-mariadb",
+                          service_type: "mariadb", tier_name: "shared_host", shared: false, status: :running)
+    maria_tenant = create(:database_service, server: server, service_type: "mariadb",
+                          shared: true, parent_service: maria_parent, status: :running)
+    create(:app_database, app_record: app, database_service: maria_tenant)
     create(:scheduled_task, app_record: app, enabled: true)
 
     e = described_class.new(server).as_json["entries"].first
-    expect(e["networks"]).to eq([ "dokku-shared-postgres", "wokku-services" ])
+    expect(e["networks"]).to eq(Networks.for_app(app))
+    expect(e["networks"] & Networks::SHARED_PARENT_NAMES).to be_empty
+    expect(e["networks"]).not_to include("dokku-shared-mariadb")
+    expect(e["networks"]).to eq([ "wokku-services", "wokku-team-#{app.team.id}" ])
   end
 
   it "has a stable version that changes only with content" do
@@ -51,5 +59,18 @@ RSpec.describe Cron::ConfigBuilder do
     expect(described_class.new(server).version).to eq(v1)
     create(:scheduled_task, app_record: app, enabled: true, command: "other")
     expect(described_class.new(server).version).not_to eq(v1)
+  end
+
+  it "does not load the team once per scheduled task" do
+    build = lambda do |n|
+      n.times { create(:scheduled_task, app_record: create(:app_record, server: server), enabled: true) }
+      teams = 0
+      sub = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, pl| teams += 1 if pl[:sql].match?(/FROM "teams"/) && !pl[:cached] }
+      described_class.new(server).as_json
+      ActiveSupport::Notifications.unsubscribe(sub)
+      teams
+    end
+    one = build.call(1)
+    expect(build.call(3)).to eq(one)
   end
 end

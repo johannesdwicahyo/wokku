@@ -170,7 +170,7 @@ module Lifecycle
         services: services,
         published_port: allocate_swarm_port!(app),
         container_port: app.container_port,
-        networks: [ DatabaseProvisioner::DEDICATED_NETWORK ],
+        networks: Networks.for_app(app),
         restart: restart, tag_from_local: tag_from_local,
         local_ref: (tag_from_local ? "dokku/#{app.name}:latest" : nil)
       }.compact
@@ -261,7 +261,7 @@ module Lifecycle
       params = {
         image_ref: image_ref, command: cmd, env: env,
         memory_mb: res[:memory_mb], cpu: res[:cpu],
-        networks: [ DatabaseProvisioner::DEDICATED_NETWORK ]
+        networks: Networks.for_app(app)
       }.compact
       issue!(app, "stack.run", params, wait: wait, timeout: timeout)
     end

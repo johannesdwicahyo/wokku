@@ -52,6 +52,14 @@ RSpec.describe DatabaseProvisioner do
           # no dokku network attach step remains.
         end
 
+        it "creates the service on the creating app's team network" do
+          allow(Services::Ops).to receive(:issue_and_wait!).and_return(build_stubbed(:service_op, status: :succeeded))
+          described_class.new(app: app, service_type: "postgres", tier: "mini", name: "net-check-pg").call
+          expect(Services::Ops).to have_received(:issue_and_wait!)
+            .with(hash_including(kind: "service.create",
+                                 params: hash_including(networks: include(Networks.for_team(app.team)))))
+        end
+
         it "sends the flavour tier's image and extensions so wokkud creates `vector` at provision" do
           ServiceTier.find_or_create_by!(name: "basic-pgvector", service_type: "postgres") do |t|
             t.monthly_price_cents = 0
@@ -202,8 +210,11 @@ RSpec.describe DatabaseProvisioner do
                   params: hash_including(slug: app.name, quota_mb: kind_of(Integer), max_connections: 40))
           # The DSN host is the parent container name — resolvable only on
           # the wokku-services overlay every app task runs on.
+          # The link exists before the parent ensure, so the new app's team
+          # network is in the ensure's list.
           expect(Services::Ops).to have_received(:issue_and_wait!)
-            .with(service: parent, kind: "service.ensure", params: {})
+            .with(service: parent, kind: "service.ensure", params: Networks.ensure_params(parent))
+          expect(Networks.ensure_params(parent)[:networks]).to include(Networks.for_team(app.team))
           expect(db.shared?).to be(true)
           expect(db.wokkud_managed).to be(true)
           expect(db.shared_role_name).to eq("#{app.name}_role")

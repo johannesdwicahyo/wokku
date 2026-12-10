@@ -23,7 +23,6 @@ module Cron
     def entries
       @entries ||= ScheduledTask.for_sync
         .joins(:app_record).where(app_records: { server_id: @server.id })
-        .includes(app_record: { database_services: :parent_service })
         .filter_map do |task|
           app = task.app_record
           deploy = app.deploys.where(status: :succeeded).order(created_at: :desc).first
@@ -51,13 +50,9 @@ module Cron
       "exec /bin/bash -l -c #{Shellwords.escape(task.command)}"
     end
 
-    # Shared-engine parents double as docker network names (scout 3 —
-    # SharedProvisioner parent_name == container == network). One-offs must
-    # join them or DB connections fail: the historical attach bug class.
-    # Dedicated DBs live on the shared services network (as for `wokku run`).
+    # Shared parents are attached to team networks by the reconcile job.
     def networks_for(app)
-      (app.database_services.select(&:shared?).filter_map { |t| t.parent_service&.name } +
-        [ DatabaseProvisioner::DEDICATED_NETWORK ]).uniq.sort
+      Networks.for_app(app)
     end
   end
 end
