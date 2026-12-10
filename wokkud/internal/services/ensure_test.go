@@ -325,7 +325,7 @@ func TestDesiredNetworksExplicitEmptyIsNoop(t *testing.T) {
 	}
 	f := &fakeDocker{
 		existing: map[string]bool{"x": true},
-		inspect:  ContainerInfo{Networks: []string{"wokku-services", "dokku-shared-postgres"}},
+		inspect:  ContainerInfo{Networks: []string{"dokku-shared-postgres"}},
 	}
 	res, err := serviceEnsure(context.Background(), f, "x", p)
 	if err != nil {
@@ -335,8 +335,71 @@ func TestDesiredNetworksExplicitEmptyIsNoop(t *testing.T) {
 		t.Fatalf("got %q", res.Action)
 	}
 	for _, c := range f.calls {
-		if strings.HasPrefix(c, "NetworkConnect") || strings.HasPrefix(c, "disconnect") {
+		if strings.Contains(c, "wokku-services") || strings.HasPrefix(c, "disconnect") {
 			t.Fatalf("explicit empty must do nothing: %v", f.calls)
+		}
+	}
+}
+
+func TestDesiredNetworksAbsentKeyFallsBack(t *testing.T) {
+	var p CreateParams
+	if err := json.Unmarshal([]byte(`{}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeDocker{
+		existing: map[string]bool{"x": true},
+		inspect:  ContainerInfo{Networks: []string{"dokku-shared-postgres"}},
+	}
+	if _, err := serviceEnsure(context.Background(), f, "x", p); err != nil {
+		t.Fatal(err)
+	}
+	if idxOf(f.calls, "NetworkConnect(wokku-services,x,aliases=x)") < 0 {
+		t.Fatalf("fallback missing: %v", f.calls)
+	}
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, "disconnect") {
+			t.Fatalf("no detach: %v", f.calls)
+		}
+	}
+}
+
+func TestExplicitEmptyRecreateOnlyOwnBridge(t *testing.T) {
+	orig := sharedPostgresMetaDir
+	t.Cleanup(func() { sharedPostgresMetaDir = orig })
+	sharedPostgresMetaDir = t.TempDir()
+	if err := os.MkdirAll(filepath.Join(sharedPostgresMetaDir, "_pgdata"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var p CreateParams
+	if err := json.Unmarshal([]byte(`{"networks":[]}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeDocker{existing: map[string]bool{}}
+	if _, err := serviceEnsure(context.Background(), f, sharedPostgresContainer, p); err != nil {
+		t.Fatal(err)
+	}
+	if idxOf(f.calls, "NetworkConnect(dokku-shared-postgres,dokku-shared-postgres,aliases=)") < 0 {
+		t.Fatalf("own bridge missing: %v", f.calls)
+	}
+	for _, c := range f.calls {
+		if strings.Contains(c, "wokku-") || strings.HasPrefix(c, "NetworkEnsure") {
+			t.Fatalf("no overlay expected: %v", f.calls)
+		}
+	}
+}
+
+func TestExplicitEmptyCreateAttachesNothing(t *testing.T) {
+	var p CreateParams
+	if err := json.Unmarshal([]byte(`{"service_type":"postgres","image":"postgres:16","admin_pass":"pw","networks":[]}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeDocker{}
+	if err := serviceCreate(context.Background(), f, "dokku.postgres.mydb", p); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, "NetworkEnsure") || strings.HasPrefix(c, "NetworkConnect") {
+			t.Fatalf("no network calls expected: %v", f.calls)
 		}
 	}
 }
