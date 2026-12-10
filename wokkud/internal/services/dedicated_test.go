@@ -1064,3 +1064,19 @@ func TestServiceCreateNoExtensionsRunsNoExtensionSQL(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateAttachesEveryNetworkWithAliases(t *testing.T) {
+	f := &fakeDocker{}
+	p := CreateParams{ServiceType: "postgres", Image: "postgres:16", AdminPass: "pw", Networks: []string{"wokku-team-A", "wokku-team-B"}}
+	if err := serviceCreate(context.Background(), f, "dokku.postgres.mydb", p); err != nil {
+		t.Fatal(err)
+	}
+	start := idxOf(f.calls, "ContainerStart(dokku.postgres.mydb)")
+	for _, n := range p.Networks {
+		e := idxOf(f.calls, "NetworkEnsure("+n+")")
+		c := idxOf(f.calls, "NetworkConnect("+n+",dokku.postgres.mydb,aliases=dokku.postgres.mydb,dokku-postgres-mydb)")
+		if e < 0 || c < e || start < c {
+			t.Fatalf("%s: want ensure<connect<start: %v", n, f.calls)
+		}
+	}
+}

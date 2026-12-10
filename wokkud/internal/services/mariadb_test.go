@@ -335,3 +335,22 @@ func TestEnsureSharedMariadbFailedCreateRecreatesWithStoredPassword(t *testing.T
 		t.Fatalf("want recreate with stored password: %q %v %v", res.Action, err, f2.calls)
 	}
 }
+
+func TestEnsureSharedMariadbRecreateAttachesEveryDesiredNetwork(t *testing.T) {
+	base := withSharedMariadbDir(t)
+	_ = os.WriteFile(filepath.Join(base, "ROOT_PASSWORD"), []byte("keepme\n"), 0o600)
+	_ = os.MkdirAll(filepath.Join(base, "data", "mysql"), 0o700)
+	f := &fakeDocker{existing: map[string]bool{}}
+	if _, err := serviceEnsure(context.Background(), f, sharedMariadbContainer, CreateParams{Networks: []string{"wokku-team-A", "wokku-team-B"}}); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(f.calls, " | ")
+	for _, n := range []string{"wokku-team-A", "wokku-team-B"} {
+		if !strings.Contains(joined, "NetworkConnect("+n+",dokku-shared-mariadb,aliases=dokku-shared-mariadb)") {
+			t.Errorf("missing %s in %v", n, f.calls)
+		}
+	}
+	if strings.Contains(joined, "wokku-services") {
+		t.Errorf("no wokku-services: %v", f.calls)
+	}
+}

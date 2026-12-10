@@ -26,14 +26,30 @@ type CreateParams struct { // "service.create"
 	MemoryMB    int     `json:"memory_mb"`
 	CPU         float64 `json:"cpu"` // 0 = unlimited/unchanged
 	MaxConns    int     `json:"max_connections"`
-	Network     string  `json:"network"`
+	Network     string  `json:"network"`     // legacy single network; superseded by Networks
 	VolumePath  string  `json:"volume_path"` // host dir, created 0700
 	AdminPass   string  `json:"admin_pass"`  // control-plane-generated
 	Database    string  `json:"database"`    // Task 10: application DB to create on first boot (POSTGRES_DB/MARIADB_DATABASE/MONGO_INITDB_DATABASE); "" = none (redis)
 	// Extensions to CREATE in Database once the engine is up (postgres
 	// flavours, e.g. ["vector"] on the pgvector image). Allowlisted names only.
 	Extensions []string `json:"extensions,omitempty"`
+	// Networks is the authoritative list of overlays the container must be
+	// on (per-team networks). Empty = legacy Network / wokku-services.
+	Networks []string `json:"networks,omitempty"`
 }
+
+// desiredNetworks resolves the networks a datastore should join. authoritative
+// means the list is complete, so ensure may detach stale wokku-* networks.
+func desiredNetworks(p CreateParams) (nets []string, authoritative bool) {
+	if len(p.Networks) > 0 {
+		return p.Networks, true
+	}
+	if p.Network != "" && p.Network != "bridge" {
+		return []string{p.Network}, false
+	}
+	return []string{"wokku-services"}, false
+}
+
 type AdoptParams struct{}     // "service.adopt" — inspect + return AdoptResult
 type LifecycleParams struct{} // "service.start" | "service.stop" | "service.restart" | "service.destroy" (destroy: params {"force": true} required)
 type SetLimitsParams struct { // "service.set_limits" — docker update + ALTER SYSTEM, then restart if engine requires
