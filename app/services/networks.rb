@@ -1,0 +1,40 @@
+# Per-team Docker overlay networks. Each team's apps and the datastores they
+# use share `wokku-team-<team uuid>`; the old shared `wokku-services` network
+# is attached too while WOKKU_NETWORK_LEGACY_ATTACH is not "0".
+module Networks
+  LEGACY = "wokku-services".freeze
+  SHARED_PARENT_NAMES = (DatabaseProvisioner::SHARED_PARENTS.values + [ "dokku-shared-redis" ]).freeze
+  # pending_destroy is the only "going away" status this model has.
+  SKIP_STATUSES = %w[error pending_destroy].freeze
+
+  module_function
+
+  # Read on every call (no memoization) so it can be flipped without a restart.
+  def legacy_attach?
+    ENV["WOKKU_NETWORK_LEGACY_ATTACH"] != "0"
+  end
+
+  def for_team(team)
+    "wokku-team-#{team.id}"
+  end
+
+  def for_app(app)
+    ([ for_team(app.team) ] + (legacy_attach? ? [ LEGACY ] : [])).sort
+  end
+
+  def for_datastore(db)
+    teams =
+      if SHARED_PARENT_NAMES.include?(db.name)
+        db.child_services.reject { |c| SKIP_STATUSES.include?(c.status) }.flat_map { |c| teams_of(c) }
+      else
+        teams_of(db)
+      end
+    nets = teams.compact.map { |t| for_team(t) }
+    nets << LEGACY if legacy_attach?
+    nets.uniq.sort
+  end
+
+  def teams_of(db)
+    db.app_records.map(&:team) + [ db.billing_team ]
+  end
+end

@@ -17,7 +17,7 @@ RSpec.describe Cron::ConfigBuilder do
     expect(e).to eq(
       "id" => task.id, "app" => "myapp", "schedule" => "*/5 * * * *",
       "command" => "exec /bin/bash -l -c bin/rails\\ cleanup", "timeout_seconds" => 900,
-      "image_ref" => deploy.wokkud_image_ref, "networks" => [ "wokku-services" ]
+      "image_ref" => deploy.wokkud_image_ref, "networks" => Networks.for_app(app)
     )
   end
 
@@ -33,7 +33,7 @@ RSpec.describe Cron::ConfigBuilder do
       .to eq([ [ "myapp", "registry/wokku/myapp:adopt-1", "echo hi" ] ])
   end
 
-  it "includes the app's shared-engine networks" do
+  it "cron networks never include a shared parent name" do
     parent = create(:database_service, server: server, name: "dokku-shared-postgres",
                     service_type: "postgres", tier_name: "shared_host", shared: false, status: :running)
     tenant = create(:database_service, server: server, service_type: "postgres",
@@ -42,7 +42,8 @@ RSpec.describe Cron::ConfigBuilder do
     create(:scheduled_task, app_record: app, enabled: true)
 
     e = described_class.new(server).as_json["entries"].first
-    expect(e["networks"]).to eq([ "dokku-shared-postgres", "wokku-services" ])
+    expect(e["networks"]).to eq(Networks.for_app(app))
+    expect(e["networks"] & Networks::SHARED_PARENT_NAMES).to be_empty
   end
 
   it "has a stable version that changes only with content" do

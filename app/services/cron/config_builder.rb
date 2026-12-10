@@ -51,13 +51,9 @@ module Cron
       "exec /bin/bash -l -c #{Shellwords.escape(task.command)}"
     end
 
-    # Shared-engine parents double as docker network names (scout 3 —
-    # SharedProvisioner parent_name == container == network). One-offs must
-    # join them or DB connections fail: the historical attach bug class.
-    # Dedicated DBs live on the shared services network (as for `wokku run`).
+    # Shared parents are attached to team networks by the reconcile job.
     def networks_for(app)
-      (app.database_services.select(&:shared?).filter_map { |t| t.parent_service&.name } +
-        [ DatabaseProvisioner::DEDICATED_NETWORK ]).uniq.sort
+      Networks.for_app(app)
     end
   end
 end
