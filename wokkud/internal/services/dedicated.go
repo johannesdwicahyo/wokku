@@ -51,8 +51,17 @@ var dedicatedEngines = map[string]dedicatedEngineSpec{
 			}
 			return e
 		},
+		// The keepalives drop a client that vanished without closing (a
+		// container torn down mid-network-move) in ~2 min instead of the
+		// host's 2h11m; until then its backends hold max_connections slots
+		// (an app's own DB refused connections for an hour, 2026-12-11). Each
+		// ALTER is its own -c: ALTER SYSTEM can't run in a multi-statement string.
 		setConnsCmd: func(n int) []string {
-			return []string{"psql", "-U", "postgres", "-c", fmt.Sprintf("ALTER SYSTEM SET max_connections = %d;", n)}
+			return []string{"psql", "-U", "postgres",
+				"-c", fmt.Sprintf("ALTER SYSTEM SET max_connections = %d;", n),
+				"-c", "ALTER SYSTEM SET tcp_keepalives_idle = 60;",
+				"-c", "ALTER SYSTEM SET tcp_keepalives_interval = 10;",
+				"-c", "ALTER SYSTEM SET tcp_keepalives_count = 6;"}
 		},
 		restartAfterSetConns: true,
 	},
