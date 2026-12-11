@@ -148,7 +148,6 @@ type RouterDomain struct {
 }
 
 type RouterUpstream struct {
-	Local  bool   `json:"local,omitempty"`
 	Dial   string `json:"dial,omitempty"`    // wokkud-lifecycle apps: "127.0.0.1:<swarm_port>", rendered verbatim (Track B phase B5a)
 	MeshIP string `json:"mesh_ip,omitempty"` // populated from B8; rendered verbatim
 	Port   int    `json:"port,omitempty"`

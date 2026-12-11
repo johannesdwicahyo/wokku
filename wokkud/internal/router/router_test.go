@@ -30,18 +30,6 @@ func (f *fakeFetcher) GetRouterConfig() (*control.RouterConfig, error) {
 	return f.cfg, nil
 }
 
-func fakeResolver(dials map[string][]string) resolveFunc {
-	return func(ctx context.Context, apps []control.RouterApp) (map[string][]string, error) {
-		return dials, nil
-	}
-}
-
-func erroringResolver(err error) resolveFunc {
-	return func(ctx context.Context, apps []control.RouterApp) (map[string][]string, error) {
-		return nil, err
-	}
-}
-
 func newTestManager(t *testing.T, f *fakeFetcher, adminOK bool, validateErr error) (*Manager, *atomic.Int32) {
 	t.Helper()
 	var loads atomic.Int32
@@ -60,7 +48,6 @@ func newTestManager(t *testing.T, f *fakeFetcher, adminOK bool, validateErr erro
 		dir:             t.TempDir(),
 		adminURL:        admin.URL,
 		askURL:          "https://cp/ask?token=t",
-		resolve:         fakeResolver(map[string][]string{"alpha": {"a:1"}}),
 		validate:        func(ctx context.Context, path string) error { return validateErr },
 		validateTimeout: 10 * time.Second,
 	}
@@ -73,7 +60,7 @@ func testCfg(version string) *control.RouterConfig {
 		Apps: []control.RouterApp{{
 			Name: "alpha", ContainerPort: 5000,
 			Domains:   []control.RouterDomain{{Hostname: "alpha.wokku.app", TLS: "wildcard"}},
-			Upstreams: []control.RouterUpstream{{Local: true}},
+			Upstreams: []control.RouterUpstream{{Dial: "127.0.0.1:31005"}},
 		}},
 	}
 }
@@ -141,35 +128,6 @@ func TestSyncFailStaticOnAdminError(t *testing.T) {
 	}
 }
 
-func TestSyncReappliesOnUpstreamChurn(t *testing.T) {
-	f := &fakeFetcher{cfg: testCfg("v1")}
-	m, loads := newTestManager(t, f, true, nil)
-	m.Sync(context.Background(), "v1")
-
-	m.resolve = fakeResolver(map[string][]string{"alpha": {"b:2"}}) // container restarted, new IP
-	m.Sync(context.Background(), "v1")
-	if loads.Load() != 2 {
-		t.Errorf("loads = %d, want 2 (re-applied for new upstream)", loads.Load())
-	}
-}
-
-func TestSyncFailStaticOnResolveError(t *testing.T) {
-	f := &fakeFetcher{cfg: testCfg("v1")}
-	m, loads := newTestManager(t, f, true, nil)
-	m.resolve = erroringResolver(errors.New("docker daemon unreachable"))
-
-	m.Sync(context.Background(), "v1")
-	if loads.Load() != 0 {
-		t.Errorf("admin /load called despite resolve failure")
-	}
-	if _, applied := m.Status(context.Background()); applied != "" {
-		t.Errorf("applied = %q, want empty after resolve failure", applied)
-	}
-	if _, err := os.Stat(filepath.Join(m.dir, "config.json")); !os.IsNotExist(err) {
-		t.Errorf("config.json written despite resolve failure")
-	}
-}
-
 func TestSyncFailStaticOnFetchError(t *testing.T) {
 	f := &fakeFetcher{err: errors.New("control plane unreachable")}
 	m, loads := newTestManager(t, f, true, nil)
@@ -209,7 +167,6 @@ func TestSyncRollbackKeepsLastGoodOnReapplyFailure(t *testing.T) {
 		dir:             t.TempDir(),
 		adminURL:        admin.URL,
 		askURL:          "https://cp/ask?token=t",
-		resolve:         fakeResolver(map[string][]string{"alpha": {"a:1"}}),
 		validate:        func(ctx context.Context, path string) error { return nil },
 		validateTimeout: 10 * time.Second,
 	}
@@ -320,8 +277,7 @@ func TestSyncBoundsHungCaddyValidate(t *testing.T) {
 	if m == nil {
 		t.Fatal("New returned nil with caddy on PATH")
 	}
-	m.dir = t.TempDir() // New() hardcodes /etc/wokku/caddy, unwritable in CI
-	m.resolve = fakeResolver(map[string][]string{"alpha": {"a:1"}})
+	m.dir = t.TempDir()                        // New() hardcodes /etc/wokku/caddy, unwritable in CI
 	m.validateTimeout = 100 * time.Millisecond // real 10s default would just make the test slow, not wedge it
 
 	done := make(chan struct{})
@@ -343,45 +299,5 @@ func TestSyncBoundsHungCaddyValidate(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(m.dir, "config.json")); !os.IsNotExist(err) {
 		t.Errorf("config.json present after validate timeout, want absent")
-	}
-}
-
-func TestHasLocalUpstream(t *testing.T) {
-	cases := []struct {
-		name string
-		ups  []control.RouterUpstream
-		want bool
-	}{
-		{"local only", []control.RouterUpstream{{Local: true}}, true},
-		{"dial only (B5a)", []control.RouterUpstream{{Dial: "127.0.0.1:31005"}}, false},
-		{"mesh only (B8)", []control.RouterUpstream{{MeshIP: "10.0.0.1", Port: 3000}}, false},
-		{"mixed local+mesh", []control.RouterUpstream{{Local: true}, {MeshIP: "10.0.0.1", Port: 3000}}, true},
-		{"empty", nil, false},
-	}
-	for _, c := range cases {
-		app := control.RouterApp{Name: "app", Upstreams: c.ups}
-		if got := hasLocalUpstream(app); got != c.want {
-			t.Errorf("%s: hasLocalUpstream = %v, want %v", c.name, got, c.want)
-		}
-	}
-}
-
-func TestIsWebProcessName(t *testing.T) {
-	cases := []struct {
-		name string
-		want bool
-	}{
-		{"/app.web.1", true},
-		{"/app.web.12", true},
-		{"/app.web.1.upcoming-32552", false}, // dokku staging container (shadow soak catch)
-		{"/app.web.", false},
-		{"/app.web.x", false},
-		{"/app.worker.1", false},
-		{"/other-app.web.1", false},
-	}
-	for _, c := range cases {
-		if got := isWebProcessName(c.name, "/app.web."); got != c.want {
-			t.Errorf("isWebProcessName(%q) = %v, want %v", c.name, got, c.want)
-		}
 	}
 }

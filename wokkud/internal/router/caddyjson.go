@@ -16,7 +16,7 @@ const maintenanceBody = `<!doctype html><html><head><meta charset="utf-8"><title
 
 // Render builds the complete Caddy config. upstreams maps app name → dial
 // addrs; remote (mesh) upstreams from the config are appended verbatim.
-// An app renders if anything can back it — locally resolved or mesh; only
+// An app renders if anything can back it — a dial or mesh upstream; only
 // a fully backless app is skipped, avoiding advertising a route nothing serves.
 // stripVia removes the "Via: 1.1 Caddy" header reverse_proxy adds to every
 // response (discloses the proxy software — gymloka review, 2026-11-20).
@@ -65,7 +65,7 @@ var notFoundRoute = map[string]any{
 	}},
 }
 
-func Render(cfg *control.RouterConfig, upstreams map[string][]string, askURL, certDir string) ([]byte, error) {
+func Render(cfg *control.RouterConfig, askURL, certDir string) ([]byte, error) {
 	httpsPort, httpPort := 8443, 8080
 	if cfg.ListenMode == "live" {
 		httpsPort, httpPort = 443, 80
@@ -130,31 +130,20 @@ func Render(cfg *control.RouterConfig, upstreams map[string][]string, askURL, ce
 			continue
 		}
 		var dials []string
-		hasLocal := false
 		for _, u := range app.Upstreams {
 			switch {
 			case u.Dial != "":
-				// Dial upstreams (B5a swarm port) pass through verbatim —
-				// no docker resolution involved for these apps at all.
+				// Dial upstreams (swarm port) pass through verbatim.
 				dials = append(dials, u.Dial)
-			case u.Local:
-				hasLocal = true
 			case u.MeshIP != "":
 				dials = append(dials, fmt.Sprintf("%s:%d", u.MeshIP, u.Port))
 			}
-		}
-		// Only apps carrying a `local` upstream entry pick up docker-resolved
-		// dials — a stray/leftover resolver entry for a dial-only app (e.g.
-		// mid-cutover) must never leak into its route.
-		if hasLocal {
-			dials = append(dials, upstreams[app.Name]...)
 		}
 		if len(dials) == 0 {
 			continue
 		}
 		// Deterministic dial order — the manager compares rendered bytes to
-		// decide whether to apply, so upstream ordering (docker resolution
-		// order isn't guaranteed) must not cause spurious re-applies.
+		// decide whether to apply, so ordering must not cause spurious re-applies.
 		sort.Strings(dials)
 		ups := make([]any, len(dials))
 		for i, d := range dials {

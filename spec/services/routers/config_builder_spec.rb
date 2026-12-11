@@ -25,7 +25,7 @@ RSpec.describe Routers::ConfigBuilder do
       { "hostname" => "unverified.example.com", "tls" => "none" },
       { "hostname" => "www.example.com", "tls" => "on_demand" }
     ])
-    expect(bravo["upstreams"]).to eq([ { "local" => true } ])
+    expect(bravo["upstreams"]).to eq([])
   end
 
   it "skips apps without domains and carries the wildcard cert + listen_mode" do
@@ -60,7 +60,7 @@ RSpec.describe Routers::ConfigBuilder do
 
     v_before = builder.version
     apps = builder.as_json.fetch("apps")
-    expect(apps.first["upstreams"]).to eq([ { "local" => true } ])
+    expect(apps.first["upstreams"]).to eq([])
 
     app.update!(wokkud_lifecycle: true)
 
@@ -85,12 +85,12 @@ RSpec.describe Routers::ConfigBuilder do
     expect(described_class.new(server).version).not_to eq(v_before)
   end
 
-  it "falls back to the local upstream when a wokkud-lifecycle app has no swarm_port yet" do
+  it "gets no upstreams when a wokkud-lifecycle app has no swarm_port yet" do
     app = create(:app_record, server: server, name: "alpha", wokkud_lifecycle: true, swarm_port: nil)
     create(:domain, app_record: app, hostname: "alpha.wokku.app")
 
     apps = builder.as_json.fetch("apps")
-    expect(apps.first["upstreams"]).to eq([ { "local" => true } ])
+    expect(apps.first["upstreams"]).to eq([])
   end
 
   describe "static routes (WOKKU_STATIC_ROUTES)" do
