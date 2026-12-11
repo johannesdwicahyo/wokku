@@ -176,9 +176,10 @@ func TestGetRouterConfig(t *testing.T) {
 	if cfg.Version != "abc" || cfg.ListenMode != "shadow" {
 		t.Errorf("cfg = %+v", cfg)
 	}
-	if len(cfg.Apps) != 2 || cfg.Apps[0].ContainerPort != 5000 || !cfg.Apps[0].Upstreams[0].Local {
+	if len(cfg.Apps) != 2 || cfg.Apps[0].ContainerPort != 5000 || len(cfg.Apps[0].Upstreams) != 1 || cfg.Apps[0].Upstreams[0].Dial != "" || cfg.Apps[0].Upstreams[0].MeshIP != "" {
 		t.Errorf("apps = %+v", cfg.Apps)
 	}
+	// An old control plane's {"local":true} upstream still decodes (ignored).
 	// Missing field decodes false; present field decodes true (W7).
 	if cfg.Apps[0].Maintenance || !cfg.Apps[1].Maintenance {
 		t.Errorf("maintenance decode: alpha=%v beta=%v, want false/true",

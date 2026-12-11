@@ -98,16 +98,14 @@ module Routers
       end
     end
 
-    # Flagged apps dial their stable swarm-published port directly, no
-    # docker-IP resolution needed (Track B phase B5a). A flagged app with no
-    # swarm_port yet (converge hasn't allocated one) falls back to the local
-    # entry — the safe default, since converge allocates the port before the
-    # flag is meant to change routing.
+    # Apps dial their stable swarm-published port directly. An app with no
+    # swarm_port yet gets no upstreams, so the router leaves it unrouted until
+    # converge allocates the port.
     def upstreams_for(app)
       if app.wokkud_lifecycle? && app.swarm_port.present?
         [ { "dial" => "127.0.0.1:#{app.swarm_port}" } ]
       else
-        [ { "local" => true } ]
+        []
       end
     end
 

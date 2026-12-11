@@ -8,9 +8,9 @@ import (
 	"wokku.cloud/wokkud/internal/control"
 )
 
-func renderToMap(t *testing.T, cfg *control.RouterConfig, ups map[string][]string) map[string]any {
+func renderToMap(t *testing.T, cfg *control.RouterConfig) map[string]any {
 	t.Helper()
-	b, err := Render(cfg, ups, "https://wokku.cloud/api/v1/agent/router/tls_allowed?token=tok", "/etc/wokku/caddy/certs")
+	b, err := Render(cfg, "https://wokku.cloud/api/v1/agent/router/tls_allowed?token=tok", "/etc/wokku/caddy/certs")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,22 +67,19 @@ func baseCfg() *control.RouterConfig {
 					{Hostname: "alpha.wokku.app", TLS: "wildcard"},
 					{Hostname: "www.example.com", TLS: "on_demand"},
 				},
-				Upstreams: []control.RouterUpstream{{Local: true}},
+				Upstreams: []control.RouterUpstream{{Dial: "172.17.0.3:5000"}},
 			},
 			{
 				Name: "bravo", ContainerPort: 3000,
 				Domains:   []control.RouterDomain{{Hostname: "bravo.wokku.app", TLS: "wildcard"}},
-				Upstreams: []control.RouterUpstream{{Local: true}, {MeshIP: "10.77.0.9", Port: 3000}},
+				Upstreams: []control.RouterUpstream{{Dial: "172.17.0.4:3000"}, {MeshIP: "10.77.0.9", Port: 3000}},
 			},
 		},
 	}
 }
 
 func TestRenderShadowPortsAndRoutes(t *testing.T) {
-	m := renderToMap(t, baseCfg(), map[string][]string{
-		"alpha": {"172.17.0.3:5000"},
-		"bravo": {"172.17.0.4:3000"},
-	})
+	m := renderToMap(t, baseCfg())
 	if got := dig(t, m, "apps", "http", "https_port"); got != float64(8443) {
 		t.Errorf("https_port = %v", got)
 	}
@@ -107,14 +104,14 @@ func TestRenderShadowPortsAndRoutes(t *testing.T) {
 func TestRenderLiveMode(t *testing.T) {
 	cfg := baseCfg()
 	cfg.ListenMode = "live"
-	m := renderToMap(t, cfg, map[string][]string{"alpha": {"a:1"}, "bravo": {"b:2"}})
+	m := renderToMap(t, cfg)
 	if got := dig(t, m, "apps", "http", "https_port"); got != float64(443) {
 		t.Errorf("https_port = %v", got)
 	}
 }
 
 func TestRenderTLSBlocks(t *testing.T) {
-	m := renderToMap(t, baseCfg(), map[string][]string{"alpha": {"a:1"}, "bravo": {"b:2"}})
+	m := renderToMap(t, baseCfg())
 	pems := dig(t, m, "apps", "tls", "certificates", "load_pem").([]any)
 	first := pems[0].(map[string]any)
 	if first["certificate"] != "CERT" || first["key"] != "KEY" {
@@ -129,10 +126,12 @@ func TestRenderTLSBlocks(t *testing.T) {
 func TestRenderSkipsAppsWithoutUpstreamsAndNilCert(t *testing.T) {
 	cfg := baseCfg()
 	cfg.WildcardCert = nil
-	m := renderToMap(t, cfg, map[string][]string{"alpha": {"a:1"}}) // bravo unresolved locally, has mesh
+	cfg.Apps[0].Upstreams = nil // alpha has nothing to dial, so it is skipped
+	cfg.Apps[1].Upstreams = []control.RouterUpstream{{MeshIP: "10.77.0.9", Port: 3000}}
+	m := renderToMap(t, cfg)
 	routes := appRoutes(t, m)
-	if len(routes) != 2 {
-		t.Errorf("routes = %d, want 2 (bravo renders via mesh)", len(routes))
+	if len(routes) != 1 {
+		t.Errorf("routes = %d, want 1 (bravo renders via mesh, alpha skipped)", len(routes))
 	}
 	var bravoRoute map[string]any
 	for _, r := range routes {
@@ -164,11 +163,11 @@ func TestRenderSkipsAppWithNoDials(t *testing.T) {
 			{
 				Name: "delta", ContainerPort: 6000,
 				Domains:   []control.RouterDomain{{Hostname: "delta.wokku.app", TLS: "wildcard"}},
-				Upstreams: []control.RouterUpstream{{Local: true}},
+				Upstreams: nil,
 			},
 		},
 	}
-	m := renderToMap(t, cfg, map[string][]string{}) // no resolution, no mesh entry
+	m := renderToMap(t, cfg)
 	routes := appRoutes(t, m)
 	if len(routes) != 0 {
 		t.Errorf("routes = %d, want 0 (delta has no dials)", len(routes))
@@ -180,22 +179,18 @@ func TestRenderSkipsAppWithNoDials(t *testing.T) {
 // policy), so a "none" domain still gets a route — routing and cert
 // automation are orthogonal concerns in this design.
 // TestRenderDialsSortedForDeterminism guards the bytes.Equal no-op check in
-// Manager.Sync: docker resolution order isn't guaranteed, so if dials aren't
-// sorted before rendering, the same real-world state can render two
-// different byte strings and force a spurious re-apply every beat.
+// Manager.Sync: if dials aren't sorted before rendering, the same state in a
+// different upstream order renders different bytes and forces a spurious
+// re-apply every beat.
 func TestRenderDialsSortedForDeterminism(t *testing.T) {
-	cfg := baseCfg()
-	b1, err := Render(cfg, map[string][]string{
-		"alpha": {"172.17.0.3:5000", "172.17.0.1:5000"},
-		"bravo": {"172.17.0.4:3000"},
-	}, "https://wokku.cloud/ask", "/certs")
+	cfg1, cfg2 := baseCfg(), baseCfg()
+	cfg1.Apps[0].Upstreams = []control.RouterUpstream{{Dial: "172.17.0.3:5000"}, {Dial: "172.17.0.1:5000"}}
+	cfg2.Apps[0].Upstreams = []control.RouterUpstream{{Dial: "172.17.0.1:5000"}, {Dial: "172.17.0.3:5000"}}
+	b1, err := Render(cfg1, "https://wokku.cloud/ask", "/certs")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b2, err := Render(cfg, map[string][]string{
-		"alpha": {"172.17.0.1:5000", "172.17.0.3:5000"},
-		"bravo": {"172.17.0.4:3000"},
-	}, "https://wokku.cloud/ask", "/certs")
+	b2, err := Render(cfg2, "https://wokku.cloud/ask", "/certs")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +205,7 @@ func TestRenderDialsSortedForDeterminism(t *testing.T) {
 func TestRenderLEStagingCAInShadow(t *testing.T) {
 	const stagingCA = "https://acme-staging-v02.api.letsencrypt.org/directory"
 
-	shadowBlob, err := Render(baseCfg(), map[string][]string{"alpha": {"a:1"}, "bravo": {"b:2"}}, "https://wokku.cloud/ask", "/certs")
+	shadowBlob, err := Render(baseCfg(), "https://wokku.cloud/ask", "/certs")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +215,7 @@ func TestRenderLEStagingCAInShadow(t *testing.T) {
 
 	liveCfg := baseCfg()
 	liveCfg.ListenMode = "live"
-	liveBlob, err := Render(liveCfg, map[string][]string{"alpha": {"a:1"}, "bravo": {"b:2"}}, "https://wokku.cloud/ask", "/certs")
+	liveBlob, err := Render(liveCfg, "https://wokku.cloud/ask", "/certs")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,11 +236,11 @@ func TestRenderAllBacklessRoutesEmptyArray(t *testing.T) {
 			{
 				Name: "delta", ContainerPort: 6000,
 				Domains:   []control.RouterDomain{{Hostname: "delta.wokku.app", TLS: "wildcard"}},
-				Upstreams: []control.RouterUpstream{{Local: true}},
+				Upstreams: nil,
 			},
 		},
 	}
-	blob, err := Render(cfg, map[string][]string{}, "https://wokku.cloud/ask", "/certs")
+	blob, err := Render(cfg, "https://wokku.cloud/ask", "/certs")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,9 +255,7 @@ func TestRenderAllBacklessRoutesEmptyArray(t *testing.T) {
 
 // TestRenderDialUpstreamPassesThroughVerbatim guards the B5a swarm-port
 // path: a wokkud-lifecycle app's dial upstream must land in the rendered
-// Caddy JSON exactly as given, ignoring any stray docker-resolved entry
-// for the same app name (there shouldn't be one — the app has no `local`
-// upstream — but a leftover/misrouted resolver entry must never leak in).
+// Caddy JSON exactly as given.
 func TestRenderDialUpstreamPassesThroughVerbatim(t *testing.T) {
 	cfg := &control.RouterConfig{
 		Version:    "v1",
@@ -275,8 +268,7 @@ func TestRenderDialUpstreamPassesThroughVerbatim(t *testing.T) {
 			},
 		},
 	}
-	// Stray docker resolution for "gamma" must be ignored: no `local` entry.
-	m := renderToMap(t, cfg, map[string][]string{"gamma": {"172.17.0.9:9999"}})
+	m := renderToMap(t, cfg)
 	routes := appRoutes(t, m)
 	if len(routes) != 1 {
 		t.Fatalf("routes = %d, want 1", len(routes))
@@ -288,50 +280,6 @@ func TestRenderDialUpstreamPassesThroughVerbatim(t *testing.T) {
 	}
 }
 
-// TestRenderMixedLocalAndDialUpstreamsResolveIndependently covers a mixed
-// config: one app flagged wokkud_lifecycle (dial upstream) alongside one
-// still on docker resolution (local upstream). Each must resolve from its
-// own path only — the dial app must never pick up docker-resolved dials.
-func TestRenderMixedLocalAndDialUpstreamsResolveIndependently(t *testing.T) {
-	cfg := &control.RouterConfig{
-		Version:    "v1",
-		ListenMode: "shadow",
-		Apps: []control.RouterApp{
-			{
-				Name: "alpha", ContainerPort: 5000,
-				Domains:   []control.RouterDomain{{Hostname: "alpha.wokku.app", TLS: "wildcard"}},
-				Upstreams: []control.RouterUpstream{{Local: true}},
-			},
-			{
-				Name: "beta", ContainerPort: 6000,
-				Domains:   []control.RouterDomain{{Hostname: "beta.wokku.app", TLS: "wildcard"}},
-				Upstreams: []control.RouterUpstream{{Dial: "127.0.0.1:31010"}},
-			},
-		},
-	}
-	m := renderToMap(t, cfg, map[string][]string{
-		"alpha": {"172.17.0.3:5000"},
-		"beta":  {"172.17.0.4:6000"}, // must be ignored: beta has no `local` upstream
-	})
-	routes := appRoutes(t, m)
-	if len(routes) != 2 {
-		t.Fatalf("routes = %d, want 2", len(routes))
-	}
-	byHost := map[string][]any{}
-	for _, r := range routes {
-		route := r.(map[string]any)
-		hosts := dig(t, route, "match").([]any)[0].(map[string]any)["host"].([]any)
-		handle := lastHandler(dig(t, route, "handle"))
-		byHost[hosts[0].(string)] = handle["upstreams"].([]any)
-	}
-	if ups := byHost["alpha.wokku.app"]; len(ups) != 1 || ups[0].(map[string]any)["dial"] != "172.17.0.3:5000" {
-		t.Errorf("alpha upstreams = %v, want [{dial: 172.17.0.3:5000}]", ups)
-	}
-	if ups := byHost["beta.wokku.app"]; len(ups) != 1 || ups[0].(map[string]any)["dial"] != "127.0.0.1:31010" {
-		t.Errorf("beta upstreams = %v, want [{dial: 127.0.0.1:31010}]", ups)
-	}
-}
-
 func TestRenderNoneTLSDomain(t *testing.T) {
 	cfg := &control.RouterConfig{
 		Version:    "v1",
@@ -340,11 +288,11 @@ func TestRenderNoneTLSDomain(t *testing.T) {
 			{
 				Name: "charlie", ContainerPort: 4000,
 				Domains:   []control.RouterDomain{{Hostname: "charlie.internal", TLS: "none"}},
-				Upstreams: []control.RouterUpstream{{Local: true}},
+				Upstreams: []control.RouterUpstream{{Dial: "172.17.0.5:4000"}},
 			},
 		},
 	}
-	m := renderToMap(t, cfg, map[string][]string{"charlie": {"172.17.0.5:4000"}})
+	m := renderToMap(t, cfg)
 	routes := appRoutes(t, m)
 	blob, _ := json.Marshal(routes)
 	if !strings.Contains(string(blob), `"charlie.internal"`) {
@@ -360,7 +308,7 @@ func TestRenderMaintenanceServes503(t *testing.T) {
 	cfg := baseCfg()
 	cfg.Apps[0].Maintenance = true
 	cfg.Apps[0].Upstreams = nil // no backend at all — must still render
-	m := renderToMap(t, cfg, map[string][]string{"bravo": {"172.17.0.4:3000"}})
+	m := renderToMap(t, cfg)
 	routes := appRoutes(t, m)
 	if len(routes) != 2 {
 		t.Fatalf("routes = %d, want 2 (maintenance alpha + live bravo)", len(routes))
@@ -546,7 +494,7 @@ func TestRenderNonMaintenanceUnchangedByteForByte(t *testing.T) {
 			},
 		},
 	}
-	b, err := Render(cfg, nil, "https://wokku.cloud/ask", "/certs")
+	b, err := Render(cfg, "https://wokku.cloud/ask", "/certs")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -560,7 +508,7 @@ func TestRenderNonMaintenanceUnchangedByteForByte(t *testing.T) {
 // "aborting with incomplete response" while dokku-era nginx/h2 was fine).
 // h1+h2 over TCP restores the pre-B1 transport for every tenant.
 func TestRenderDisablesHTTP3(t *testing.T) {
-	m := renderToMap(t, baseCfg(), map[string][]string{"alpha": {"a:1"}})
+	m := renderToMap(t, baseCfg())
 	protos, ok := dig(t, m, "apps", "http", "servers", "wokku", "protocols").([]any)
 	if !ok {
 		t.Fatal("servers.wokku.protocols missing")
@@ -577,7 +525,7 @@ func TestRenderWakeRouteProxiesToControlPlane(t *testing.T) {
 		Upstreams: []control.RouterUpstream{{Dial: "127.0.0.1:30001"}},
 		Wake:      &control.RouterWake{Upstream: "wokku.cloud", Path: "/__wake/tok"},
 	}}}
-	out, err := Render(cfg, nil, "https://cp/ask", "")
+	out, err := Render(cfg, "https://cp/ask", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -651,14 +599,14 @@ func TestRenderMaintenanceBeatsWake(t *testing.T) {
 		Domains: []control.RouterDomain{{Hostname: "m.wokku.app"}},
 		Wake:    &control.RouterWake{Upstream: "wokku.cloud", Path: "/__wake/t"},
 	}}}
-	out, _ := Render(cfg, nil, "https://cp/ask", "")
+	out, _ := Render(cfg, "https://cp/ask", "")
 	if strings.Contains(string(out), "/__wake/") {
 		t.Error("maintenance must win over wake")
 	}
 }
 
 func TestRenderEnablesPerHostMetrics(t *testing.T) {
-	out, _ := Render(&control.RouterConfig{}, nil, "https://cp/ask", "")
+	out, _ := Render(&control.RouterConfig{}, "https://cp/ask", "")
 	if !strings.Contains(string(out), `"per_host": true`) {
 		t.Errorf("per-host metrics not enabled:\n%s", out)
 	}
@@ -676,7 +624,7 @@ func lastHandler(handle any) map[string]any {
 // request sent straight to the origin can't forge X-Forwarded-For or
 // CF-Connecting-IP. Behaviour verified against a real Caddy v2.11.4.
 func TestRenderTrustsOnlyCloudflareForClientIP(t *testing.T) {
-	m := renderToMap(t, baseCfg(), map[string][]string{"alpha": {"a:1"}})
+	m := renderToMap(t, baseCfg())
 	srv := dig(t, m, "apps", "http", "servers", "wokku").(map[string]any)
 	tp := srv["trusted_proxies"].(map[string]any)
 	if tp["source"] != "static" || len(tp["ranges"].([]any)) != len(cloudflareRanges) {
