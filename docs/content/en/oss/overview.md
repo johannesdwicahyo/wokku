@@ -76,11 +76,9 @@ The `web` service now mounts a `storage` volume at `/rails/storage`, where the c
 
 ## Logs
 
-- **On each host:** `wokkud` keeps app logs in `/var/lib/wokku/logs`. `WOKKUD_LOGS_CAP_BYTES` caps that folder (default 5 GiB, about 5368709120 bytes); the oldest data goes first.
-- **On the control plane:** uploaded log blocks live in `storage/logs` (`/rails/storage/logs` in the container, on the `storage` volume). `WOKKU_LOG_RETENTION_DAYS` sets how long they're kept (default 7).
-- **Drains:** send an app's logs to an external service over HTTPS or syslog+TLS. Each app can have up to 3 drains, and internal or private addresses are refused.
-
-Set the two variables in `/opt/wokku/.env`, then run `docker compose up -d`.
+- **On each host:** `wokkud` keeps app logs in `/var/lib/wokku/logs`. `WOKKUD_LOGS_CAP_BYTES` caps that folder (default 5 GiB, about 5368709120 bytes); the oldest data goes first. Set it in `/etc/wokkud/env` on each server, then run `systemctl restart wokkud-logs`. Re-running the server installer keeps it.
+- **On the control plane:** uploaded log blocks live in `storage/logs` (`/rails/storage/logs` in the container, on the `storage` volume). `WOKKU_LOG_RETENTION_DAYS` sets how long they're kept (default 7). Set it in `/opt/wokku/.env`, then run `docker compose up -d`.
+- **Drains:** send an app's logs to an external service over HTTPS or syslog+TLS. Drains are free for every app. Each app can have up to 3, and internal or private addresses are refused. Put a credential in the drain's token field, not in the URL.
 
 ## Per-team networks
 

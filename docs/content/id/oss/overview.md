@@ -76,11 +76,9 @@ Service `web` sekarang me-mount volume `storage` di `/rails/storage`, tempat con
 
 ## Log
 
-- **Di setiap host:** `wokkud` menyimpan log app di `/var/lib/wokku/logs`. `WOKKUD_LOGS_CAP_BYTES` membatasi folder itu (default 5 GiB, sekitar 5368709120 byte); data paling lama dihapus lebih dulu.
-- **Di control plane:** blok log yang diunggah ada di `storage/logs` (`/rails/storage/logs` di dalam container, pada volume `storage`). `WOKKU_LOG_RETENTION_DAYS` mengatur berapa lama log disimpan (default 7).
-- **Drain:** kirim log app ke layanan eksternal lewat HTTPS atau syslog+TLS. Setiap app bisa punya maksimal 3 drain, dan alamat internal atau privat ditolak.
-
-Atur kedua variable di `/opt/wokku/.env`, lalu jalankan `docker compose up -d`.
+- **Di setiap host:** `wokkud` menyimpan log app di `/var/lib/wokku/logs`. `WOKKUD_LOGS_CAP_BYTES` membatasi folder itu (default 5 GiB, sekitar 5368709120 byte); data paling lama dihapus lebih dulu. Atur di `/etc/wokkud/env` di setiap server, lalu jalankan `systemctl restart wokkud-logs`. Nilainya tetap ada saat installer server dijalankan ulang.
+- **Di control plane:** blok log yang diunggah ada di `storage/logs` (`/rails/storage/logs` di dalam container, pada volume `storage`). `WOKKU_LOG_RETENTION_DAYS` mengatur berapa lama log disimpan (default 7). Atur di `/opt/wokku/.env`, lalu jalankan `docker compose up -d`.
+- **Drain:** kirim log app ke layanan eksternal lewat HTTPS atau syslog+TLS. Drain gratis untuk setiap app. Setiap app bisa punya maksimal 3 drain, dan alamat internal atau privat ditolak. Taruh kredensial di kolom token drain, bukan di URL.
 
 ## Jaringan per tim
 
