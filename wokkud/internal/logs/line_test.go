@@ -38,6 +38,17 @@ func TestNewLineTruncates(t *testing.T) {
 	}
 }
 
+func TestNewLineTruncatesMidRune(t *testing.T) {
+	const suffix = " …[truncated]"
+	// 3-byte runes; 16384 % 3 == 1 so the raw cut lands mid-rune
+	in := strings.Repeat("€", 6000)
+	want := strings.Repeat("€", MaxLineBytes/3) + suffix
+	l := NewLine(time.Now(), "web", "c1", "stdout", in)
+	if !utf8.ValidString(l.M) || l.M != want {
+		t.Fatalf("mid-rune cut wrong: len=%d valid=%v", len(l.M), utf8.ValidString(l.M))
+	}
+}
+
 func TestNewLineInvalidUTF8(t *testing.T) {
 	l := NewLine(time.Now(), "web", "c1", "stderr", "\xff\xfeok")
 	b, err := json.Marshal(l)
