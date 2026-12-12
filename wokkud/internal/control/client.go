@@ -497,3 +497,15 @@ func (c *Client) post(path string, payload any) ([]byte, error) {
 	}
 	return data, nil
 }
+
+// LogBlockMeta describes one closed gzip NDJSON log block (sidecar + upload metadata).
+type LogBlockMeta struct {
+	App    string    `json:"app"`
+	Start  time.Time `json:"start"`
+	End    time.Time `json:"end"`
+	Lines  int       `json:"lines"`
+	Errors int       `json:"errors"`
+	Bytes  int64     `json:"bytes"`
+	SHA256 string    `json:"sha256"`
+	Path   string    `json:"path"`
+}
