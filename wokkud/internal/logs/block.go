@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
+	"regexp"
 	"sync"
 	"time"
 
@@ -19,6 +19,9 @@ const (
 	MaxBlockAge   = 60 * time.Second
 	MaxBlockBytes = 4 << 20 // uncompressed NDJSON
 )
+
+// Mirrors AppRecord name validation (plus a length cap); app comes from untrusted labels.
+var safeApp = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 type block struct {
 	f          *os.File
@@ -45,6 +48,9 @@ func NewWriter(root string, now func() time.Time) *Writer {
 }
 
 func (w *Writer) Add(app string, l Line) error {
+	if !safeApp.MatchString(app) {
+		return fmt.Errorf("logs: unsafe app name %q", app)
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	b := w.open[app]
@@ -106,22 +112,40 @@ func (w *Writer) closeBlock(app string, b *block) error {
 		return err
 	}
 	sum := sha256.Sum256(raw)
-	// Date dir is the UTC date of the block start (create used the first line's T).
+	// Invariant: a .ndjson.gz is only ever visible with a complete .json beside it.
+	// The sidecar is written (tmp + rename) first; the data file then appears via
+	// os.Link, which also refuses to overwrite. Name collisions bump the end ms.
+	// An orphan .json (crash between the two steps) is harmless: the uploader keys on .ndjson.gz.
 	dir := filepath.Dir(b.tmp)
-	base := fmt.Sprintf("%d-%d", b.start.UnixMilli(), b.end.UnixMilli())
-	final := filepath.Join(dir, base+".ndjson.gz")
-	if err := os.Rename(b.tmp, final); err != nil {
-		return err
+	endMs := b.end.UnixMilli()
+	var base string
+	for {
+		base = filepath.Join(dir, fmt.Sprintf("%d-%d", b.start.UnixMilli(), endMs))
+		_, e1 := os.Stat(base + ".ndjson.gz")
+		_, e2 := os.Stat(base + ".json")
+		if os.IsNotExist(e1) && os.IsNotExist(e2) {
+			break
+		}
+		endMs++
 	}
+	final := base + ".ndjson.gz"
 	m := control.LogBlockMeta{App: app, Start: b.start, End: b.end, Lines: b.lines, Errors: b.errors,
 		Bytes: int64(len(raw)), SHA256: hex.EncodeToString(sum[:]), Path: final}
 	side, err := json.Marshal(m)
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(strings.TrimSuffix(final, ".ndjson.gz")+".json", side, 0o644); err != nil {
+	if err := os.WriteFile(base+".json.tmp", side, 0o644); err != nil {
 		return err
 	}
+	if err := os.Rename(base+".json.tmp", base+".json"); err != nil {
+		return err
+	}
+	if err := os.Link(b.tmp, final); err != nil {
+		os.Remove(base + ".json")
+		return err
+	}
+	os.Remove(b.tmp)
 	w.closed = append(w.closed, m)
 	return nil
 }

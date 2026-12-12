@@ -4,13 +4,16 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+	"wokku.cloud/wokkud/internal/control"
 )
 
 var t0 = time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
@@ -125,5 +128,98 @@ func TestWriterPerApp(t *testing.T) {
 	ms, _ := w.CloseAll()
 	if len(ms) != 2 || ms[0].Path == ms[1].Path {
 		t.Fatalf("%+v", ms)
+	}
+}
+
+func TestWriterNoOverwriteOnCollision(t *testing.T) {
+	root := t.TempDir()
+	w := NewWriter(root, func() time.Time { return t0 })
+	var ms []control.LogBlockMeta
+	for i := 0; i < 2; i++ {
+		w.Add("app", ln(t0, "", fmt.Sprint("m", i)))
+		m, err := w.CloseAll()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ms = append(ms, m...)
+	}
+	if len(ms) != 2 || ms[0].Path == ms[1].Path {
+		t.Fatalf("collision: %+v", ms)
+	}
+	for _, m := range ms {
+		raw, err := os.ReadFile(m.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(raw)
+		if hex.EncodeToString(sum[:]) != m.SHA256 {
+			t.Fatal("sha mismatch for " + m.Path)
+		}
+		if _, err := os.Stat(strings.TrimSuffix(m.Path, ".ndjson.gz") + ".json"); err != nil {
+			t.Fatal("missing sidecar")
+		}
+	}
+}
+
+func TestWriterSidecarAtomic(t *testing.T) {
+	root := t.TempDir()
+	w := NewWriter(root, func() time.Time { return t0 })
+	w.Add("app", ln(t0, "", "a"))
+	ms, _ := w.CloseAll()
+	side := strings.TrimSuffix(ms[0].Path, ".ndjson.gz") + ".json"
+	var got control.LogBlockMeta
+	b, _ := os.ReadFile(side)
+	if err := json.Unmarshal(b, &got); err != nil || got != ms[0] {
+		t.Fatalf("sidecar incomplete: %v %+v", err, got)
+	}
+	if len(glob(t, root, "app/*/*.tmp")) != 0 {
+		t.Fatal("tmp left")
+	}
+	// Sidecar failure must not leave a data file without its .json.
+	w.Add("app", ln(t0.Add(time.Hour), "", "b"))
+	dir := filepath.Dir(ms[0].Path)
+	fi := fmt.Sprintf("%d-%d", t0.Add(time.Hour).UnixMilli(), t0.Add(time.Hour).UnixMilli())
+	os.Mkdir(filepath.Join(dir, fi+".json.tmp"), 0o755) // makes the tmp write fail
+	if _, err := w.CloseAll(); err == nil {
+		t.Fatal("expected error")
+	}
+	if len(glob(t, root, "app/*/"+fi+".ndjson.gz")) != 0 {
+		t.Fatal("data file visible without sidecar")
+	}
+}
+
+func TestWriterRejectsUnsafeApp(t *testing.T) {
+	root := t.TempDir()
+	w := NewWriter(filepath.Join(root, "logs"), func() time.Time { return t0 })
+	for _, a := range []string{"../x", "a/b", "", "..", "A", "-a"} {
+		if err := w.Add(a, ln(t0, "", "x")); err == nil {
+			t.Fatalf("accepted %q", a)
+		}
+	}
+	if es, _ := os.ReadDir(root); len(es) != 0 {
+		t.Fatal("created something")
+	}
+}
+
+func TestWriterConcurrentAdd(t *testing.T) {
+	w := NewWriter(t.TempDir(), func() time.Time { return t0 })
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for i := 0; i < 200; i++ {
+				w.Add(fmt.Sprint("app", g%3), ln(t0.Add(time.Duration(i)), "", "x"))
+			}
+		}(g)
+	}
+	wg.Wait()
+	ms, err := w.CloseAll()
+	n := 0
+	for _, m := range ms {
+		n += m.Lines
+	}
+	if err != nil || n != 1600 {
+		t.Fatalf("lines=%d err=%v", n, err)
 	}
 }
