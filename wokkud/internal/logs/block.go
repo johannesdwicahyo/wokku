@@ -22,9 +22,11 @@ import (
 const (
 	MaxBlockAge   = 60 * time.Second
 	MaxBlockBytes = 4 << 20 // uncompressed NDJSON
-	// MaxBlockGap: a line this far outside the open block's [start, end] closes
-	// it first, so a block never spans the day the control plane allows.
-	MaxBlockGap = time.Hour
+	// MaxBlockSpan caps a block's [start, end] span: a line that would stretch
+	// it further closes the block first. Blocks close on wall-clock age, so a
+	// fast replay of old sparse lines would otherwise exceed the control
+	// plane's 1-day limit (422 -> quarantined).
+	MaxBlockSpan = time.Hour
 )
 
 // Mirrors AppRecord name validation (plus a length cap); app comes from untrusted labels.
@@ -61,7 +63,7 @@ func (w *Writer) Add(app string, l Line) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	b := w.open[app]
-	if b != nil && b.lines > 0 && (l.T.Before(b.start.Add(-MaxBlockGap)) || l.T.After(b.end.Add(MaxBlockGap))) {
+	if b != nil && b.lines > 0 && maxTime(b.end, l.T).Sub(minTime(b.start, l.T)) > MaxBlockSpan {
 		if err := w.closeBlock(app, b); err != nil {
 			return err
 		}
@@ -98,6 +100,20 @@ func (w *Writer) Add(app string, l Line) error {
 		return w.closeBlock(app, b)
 	}
 	return nil
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
 }
 
 func (w *Writer) create(app string, t time.Time) (*block, error) {

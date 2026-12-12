@@ -32,7 +32,7 @@ const (
 	logsRate         = 200
 	logsBurst        = 2000
 	logsDefaultDays  = 7
-	logsUploadMax    = 25 // per 10 s tick; ~150/min keeps catch-up inside the logs throttle
+	logsUploadMax    = 100 // per 10 s tick = 600/min: inside agent/logs 1200/min, and 600 + the agent's 600 fit agent/ip 1500/min
 	logsFinalTimeout = 20 * time.Second
 )
 

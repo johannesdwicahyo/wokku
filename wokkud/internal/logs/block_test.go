@@ -392,3 +392,32 @@ func TestWriterSplitsOnTimeGap(t *testing.T) {
 		t.Fatalf("before-start gap not split: %d blocks", len(ms))
 	}
 }
+
+// A fast replay of sparse lines (30 min apart over 25 h) inside one wall-clock
+// window must not build one block spanning more than an hour.
+func TestWriterCapsBlockSpan(t *testing.T) {
+	root := t.TempDir()
+	w := NewWriter(root, func() time.Time { return t0 })
+	start := t0.Add(-25 * time.Hour)
+	n := 0
+	for ts := start; !ts.After(t0); ts = ts.Add(30 * time.Minute) {
+		if err := w.Add("app", ln(ts, "", fmt.Sprint(n))); err != nil {
+			t.Fatal(err)
+		}
+		n++
+	}
+	ms, err := w.CloseAll()
+	if err != nil || len(ms) < 2 {
+		t.Fatalf("metas=%d err=%v", len(ms), err)
+	}
+	total := 0
+	for _, m := range ms {
+		if m.End.Sub(m.Start) > MaxBlockSpan {
+			t.Fatalf("block spans %v", m.End.Sub(m.Start))
+		}
+		total += m.Lines
+	}
+	if total != n {
+		t.Fatalf("lines %d want %d", total, n)
+	}
+}
