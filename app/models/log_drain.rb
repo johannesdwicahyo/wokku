@@ -1,0 +1,41 @@
+class LogDrain < ApplicationRecord
+  KINDS = %w[https syslog].freeze
+  MAX_PER_APP = 3
+  SYSLOG_URL = %r{\Asyslog\+tls://[^/\s:]+:\d+\z}
+
+  belongs_to :app_record
+
+  encrypts :token
+
+  validates :kind, inclusion: { in: KINDS }
+  validates :url, presence: true
+  validate :url_matches_kind
+  validate :public_destination
+  validate :under_per_app_limit
+
+  private
+
+  def url_matches_kind
+    case kind
+    when "https" then errors.add(:url, "must be an https URL") unless URI.parse(url.to_s).is_a?(URI::HTTPS)
+    when "syslog" then errors.add(:url, "must look like syslog+tls://host:port") unless url.to_s.match?(SYSLOG_URL)
+    end
+  rescue URI::InvalidURIError
+    errors.add(:url, "is not a valid URL")
+  end
+
+  def public_destination
+    return if url.blank? || errors.include?(:url)
+
+    # syslog+tls:// has a host:port form URI parses fine; swap the scheme for the check.
+    target = kind == "syslog" ? url.sub("syslog+tls://", "tls://") : url
+    errors.add(:url, "must point to a public address") unless Logs::Destination.public?(target)
+  end
+
+  def under_per_app_limit
+    return unless app_record_id
+
+    others = self.class.where(app_record_id: app_record_id).where.not(id: id).count
+    errors.add(:base, "at most #{MAX_PER_APP} log drains per app") if others >= MAX_PER_APP
+  end
+end

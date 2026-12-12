@@ -39,7 +39,7 @@ module Wokku
     end
 
     attr_accessor :tls, :billing
-    attr_writer :plan_enforcer, :dns_provider, :backup_store, :canonical_domain, :owned_domains, :require_admin_2fa, :open_registration, :pricing, :resource_builder, :host_ssh_user, :control_plane_host, :openapi_path, :object_storage, :sidebar_extra_items, :addon_path_prefixes, :app_resource_sections, :object_storage_limits, :addons_index_sections, :apps_index_readouts, :apps_index_side_sections, :object_storage_pricing_note, :image_scans, :email_sign_in, :email_signup_guard, :turnstile_site_key, :turnstile_secret_key, :docs_api_group_intros, :docs_api_hidden_operations, :docs_extra_root, :admin_ui, :cable_identity, :server_terminal_allowed
+    attr_writer :plan_enforcer, :dns_provider, :backup_store, :canonical_domain, :owned_domains, :require_admin_2fa, :open_registration, :pricing, :resource_builder, :host_ssh_user, :control_plane_host, :openapi_path, :object_storage, :sidebar_extra_items, :addon_path_prefixes, :app_resource_sections, :object_storage_limits, :addons_index_sections, :apps_index_readouts, :apps_index_side_sections, :object_storage_pricing_note, :image_scans, :email_sign_in, :email_signup_guard, :turnstile_site_key, :turnstile_secret_key, :docs_api_group_intros, :docs_api_hidden_operations, :docs_extra_root, :admin_ui, :cable_identity, :server_terminal_allowed, :log_retention_days
 
     # The OpenAPI file GET /api/v1/openapi.yaml serves. Engine default: its
     # own derived contract; the cloud points it at the cloud superset.
@@ -235,6 +235,15 @@ module Wokku
     # same reason as owned_domains.
     def control_plane_host
       @control_plane_host.presence || canonical_domain
+    end
+
+    # Days of logs kept for an app. `log_retention_days` is a callable
+    # (app -> Integer) the managed host injects (plan-based); OSS default is
+    # WOKKU_LOG_RETENTION_DAYS or 7.
+    def log_retention_days_for(app)
+      return Integer(@log_retention_days.call(app)) if @log_retention_days
+
+      Integer(ENV.fetch("WOKKU_LOG_RETENTION_DAYS", 7))
     end
 
     def owned_domains

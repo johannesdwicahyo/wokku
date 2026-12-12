@@ -740,6 +740,43 @@ CREATE TABLE public.lifecycle_ops (
 
 
 --
+-- Name: log_blocks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.log_blocks (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    app_record_id uuid NOT NULL,
+    server_id uuid NOT NULL,
+    started_at timestamp(3) without time zone NOT NULL,
+    ended_at timestamp(3) without time zone NOT NULL,
+    line_count integer DEFAULT 0 NOT NULL,
+    error_count integer DEFAULT 0 NOT NULL,
+    bytes bigint DEFAULT 0 NOT NULL,
+    path character varying NOT NULL,
+    sha256 character varying(64) NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
+-- Name: log_drains; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.log_drains (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    app_record_id uuid NOT NULL,
+    kind character varying NOT NULL,
+    url character varying NOT NULL,
+    token text,
+    enabled boolean DEFAULT true NOT NULL,
+    last_error text,
+    last_success_at timestamp(6) without time zone,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
 -- Name: logs; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1117,7 +1154,10 @@ CREATE TABLE public.servers (
     wokkud_services_enabled boolean DEFAULT false NOT NULL,
     wokkud_cron_enabled boolean DEFAULT false NOT NULL,
     ssh_alerted_at timestamp(6) without time zone,
-    ingest_token_digest character varying
+    ingest_token_digest character varying,
+    wokkud_logs_enabled boolean DEFAULT false NOT NULL,
+    logs_status jsonb,
+    logs_status_at timestamp(6) without time zone
 );
 
 
@@ -2171,6 +2211,22 @@ ALTER TABLE ONLY public.leads
 
 ALTER TABLE ONLY public.lifecycle_ops
     ADD CONSTRAINT lifecycle_ops_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: log_blocks log_blocks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.log_blocks
+    ADD CONSTRAINT log_blocks_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: log_drains log_drains_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.log_drains
+    ADD CONSTRAINT log_drains_pkey PRIMARY KEY (id);
 
 
 --
@@ -3334,6 +3390,27 @@ CREATE UNIQUE INDEX index_lifecycle_ops_one_live_per_app ON public.lifecycle_ops
 
 
 --
+-- Name: index_log_blocks_on_app_record_id_and_started_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_log_blocks_on_app_record_id_and_started_at ON public.log_blocks USING btree (app_record_id, started_at DESC);
+
+
+--
+-- Name: index_log_blocks_uniqueness; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_log_blocks_uniqueness ON public.log_blocks USING btree (server_id, app_record_id, started_at, sha256);
+
+
+--
+-- Name: index_log_drains_on_app_record_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_log_drains_on_app_record_id ON public.log_drains USING btree (app_record_id);
+
+
+--
 -- Name: index_logs_on_app_record_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4087,6 +4164,30 @@ CREATE TRIGGER activities_no_truncate BEFORE TRUNCATE ON public.activities FOR E
 --
 
 CREATE TRIGGER activities_no_update BEFORE UPDATE ON public.activities FOR EACH ROW EXECUTE FUNCTION public.wokku_block_activity_mutation();
+
+
+--
+-- Name: log_blocks fk_rails_log_blocks_app; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.log_blocks
+    ADD CONSTRAINT fk_rails_log_blocks_app FOREIGN KEY (app_record_id) REFERENCES public.app_records(id) ON DELETE CASCADE;
+
+
+--
+-- Name: log_blocks fk_rails_log_blocks_server; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.log_blocks
+    ADD CONSTRAINT fk_rails_log_blocks_server FOREIGN KEY (server_id) REFERENCES public.servers(id) ON DELETE CASCADE;
+
+
+--
+-- Name: log_drains fk_rails_log_drains_app; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.log_drains
+    ADD CONSTRAINT fk_rails_log_drains_app FOREIGN KEY (app_record_id) REFERENCES public.app_records(id) ON DELETE CASCADE;
 
 
 --
@@ -4912,6 +5013,9 @@ ALTER TABLE ONLY public.dyno_allocations
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261212000003'),
+('20261212000002'),
+('20261212000001'),
 ('20261209000001'),
 ('20261208000001'),
 ('20261202000001'),

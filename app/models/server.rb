@@ -7,6 +7,7 @@ class Server < ApplicationRecord
   attribute :wokkud_router_enabled,   :boolean, default: true
   attribute :wokkud_services_enabled, :boolean, default: true
   attribute :wokkud_cron_enabled,     :boolean, default: true
+  attribute :wokkud_logs_enabled,     :boolean, default: false
 
   # Servers are platform infrastructure. Only system admins add them; any
   # signed-in user can deploy apps to them. team_id is retained for audit
@@ -20,6 +21,7 @@ class Server < ApplicationRecord
   has_many :app_records, dependent: :destroy
   has_many :database_services, dependent: :destroy
   has_many :logs, dependent: :destroy
+  has_many :log_blocks, dependent: :delete_all
   has_many :request_samples, dependent: :destroy
   has_many :incidents, dependent: :destroy
   has_many :lifecycle_ops, dependent: :destroy
