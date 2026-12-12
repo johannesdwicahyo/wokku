@@ -158,12 +158,13 @@ func TestPruneRemovesEmptyDirsAndOrphans(t *testing.T) {
 	for _, p := range []string{oldOrphan, newOrphan, tmp} {
 		os.WriteFile(p, []byte("{}"), 0o644)
 	}
-	past := testNow.Add(-2 * time.Hour)
+	pruneNow := time.Now().Add(90 * time.Minute)
+	past := time.Now().Add(-2 * time.Hour)
 	os.Chtimes(oldOrphan, past, past)
 	os.Chtimes(tmp, past, past)
-	os.Chtimes(newOrphan, testNow, testNow)
+	os.Chtimes(newOrphan, pruneNow.Add(-45*time.Minute), pruneNow.Add(-45*time.Minute))
 
-	Prune(root, nil, 7, 1<<30, testNow)
+	Prune(root, nil, 7, 1<<30, pruneNow)
 	if exists(filepath.Join(root, "a")) {
 		t.Fatal("empty app dir remains")
 	}
@@ -172,5 +173,84 @@ func TestPruneRemovesEmptyDirsAndOrphans(t *testing.T) {
 	}
 	if exists(oldOrphan) || !exists(newOrphan) || !exists(tmp) {
 		t.Fatal("orphan handling wrong")
+	}
+}
+
+func TestUploadSkipsCorruptSidecar(t *testing.T) {
+	root := t.TempDir()
+	bad := mkBlock(t, root, "a", testNow.Add(-3*time.Hour), 10, false)
+	good := mkBlock(t, root, "a", testNow.Add(-2*time.Hour), 10, false)
+	side := bad[:len(bad)-len(".ndjson.gz")] + ".json"
+	os.WriteFile(side, []byte(`{"app":`), 0o644)
+
+	f := &fakeUp{}
+	n, err := UploadPending(root, f, 10)
+	if err != nil || n != 1 || !exists(good+".ok") {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	if exists(bad) || !exists(bad+".bad") || !exists(side+".bad") {
+		t.Fatal("bad block not quarantined")
+	}
+}
+
+type statusUp struct {
+	status int
+	calls  int
+}
+
+func (s *statusUp) UploadLogBlock(control.LogBlockMeta, io.Reader) (int, error) {
+	s.calls++
+	if s.calls == 1 {
+		return s.status, errors.New("rejected")
+	}
+	return 201, nil
+}
+
+func TestUploadSkipsPermanentReject(t *testing.T) {
+	root := t.TempDir()
+	first := mkBlock(t, root, "a", testNow.Add(-3*time.Hour), 10, false)
+	second := mkBlock(t, root, "a", testNow.Add(-2*time.Hour), 10, false)
+	n, err := UploadPending(root, &statusUp{status: 422}, 10)
+	if err != nil || n != 1 || !exists(first+".bad") || !exists(second+".ok") {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+
+	for _, st := range []int{503, 429, 408, 0} {
+		root := t.TempDir()
+		blk := mkBlock(t, root, "a", testNow.Add(-3*time.Hour), 10, false)
+		n, err := UploadPending(root, &statusUp{status: st}, 10)
+		if err == nil || n != 0 || exists(blk+".bad") || !exists(blk) {
+			t.Fatalf("status %d: n=%d err=%v", st, n, err)
+		}
+	}
+}
+
+func TestPruneKeepsFreshEmptyDir(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "a", "2026-12-12")
+	os.MkdirAll(dir, 0o755)
+	Prune(root, nil, 7, 1<<30, time.Now())
+	if !exists(dir) {
+		t.Fatal("fresh empty dir removed")
+	}
+}
+
+func TestPruneDeletesBadByAgeAndCap(t *testing.T) {
+	root := t.TempDir()
+	old := mkBlock(t, root, "a", testNow.Add(-30*24*time.Hour), 10, false)
+	quarantine(diskBlock{data: old}, "test")
+	os.Chtimes(old+".bad", testNow.Add(-30*24*time.Hour), testNow.Add(-30*24*time.Hour))
+	r := Prune(root, nil, 7, 1<<30, testNow)
+	if exists(old+".bad") || r.Deleted != 1 || r.DeletedUnuploaded != 0 {
+		t.Fatalf("%+v", r)
+	}
+
+	// cap: bad goes after uploaded, before un-uploaded
+	b := mkBlock(t, root, "a", testNow.Add(-4*time.Hour), 1000, false)
+	quarantine(diskBlock{data: b}, "test")
+	un := mkBlock(t, root, "a", testNow.Add(-3*time.Hour), 1000, false)
+	r = Prune(root, nil, 7, 1500, testNow)
+	if exists(b+".bad") || !exists(un) || r.DiskBytes < 1000 {
+		t.Fatalf("%+v", r)
 	}
 }

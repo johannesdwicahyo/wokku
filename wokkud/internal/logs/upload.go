@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -96,6 +97,16 @@ func scan(root string) []diskBlock {
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
+// quarantine moves a poison block (and its sidecar) out of the upload queue but
+// keeps it for a human; Prune expires it by age/cap.
+func quarantine(b diskBlock, reason string) {
+	log.Printf("logs: quarantining %s: %s", b.data, reason)
+	os.Rename(b.data, b.data+".bad")
+	if exists(b.sidecar()) {
+		os.Rename(b.sidecar(), b.sidecar()+".bad")
+	}
+}
+
 // UploadPending uploads up to max un-uploaded blocks oldest-first, stopping at
 // the first error. Any nil error from the uploader counts as success.
 func UploadPending(root string, up BlockUploader, max int) (int, error) {
@@ -107,21 +118,30 @@ func UploadPending(root string, up BlockUploader, max int) (int, error) {
 		if b.uploaded {
 			continue
 		}
-		raw, err := os.ReadFile(b.sidecar())
-		if err != nil {
-			return uploaded, err
-		}
 		var meta control.LogBlockMeta
-		if err := json.Unmarshal(raw, &meta); err != nil {
-			return uploaded, fmt.Errorf("%s: %w", b.sidecar(), err)
+		raw, err := os.ReadFile(b.sidecar())
+		if err == nil {
+			err = json.Unmarshal(raw, &meta)
+		}
+		if err == nil && (meta.App == "" || meta.End.IsZero()) {
+			err = fmt.Errorf("incomplete sidecar")
+		}
+		if err != nil {
+			quarantine(b, "bad sidecar: "+err.Error())
+			continue
 		}
 		f, err := os.Open(b.data)
 		if err != nil {
 			return uploaded, err
 		}
-		_, err = up.UploadLogBlock(meta, f)
+		status, err := up.UploadLogBlock(meta, f)
 		f.Close()
 		if err != nil {
+			// 4xx other than 408/429 is a permanent rejection; anything else is retryable.
+			if status >= 400 && status < 500 && status != 408 && status != 429 {
+				quarantine(b, fmt.Sprintf("rejected (%d): %v", status, err))
+				continue
+			}
 			return uploaded, err
 		}
 		if err := os.WriteFile(b.data+".ok", nil, 0o644); err != nil {
@@ -164,7 +184,53 @@ func Prune(root string, retentionDays map[string]int, defaultDays int, capBytes 
 		return freed
 	}
 
+	var bad []diskBlock
+	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if p != root && strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, _ := filepath.Rel(root, p)
+		if strings.HasSuffix(p, blockSuffix+".bad") && len(strings.Split(rel, string(filepath.Separator))) == 3 {
+			fi, e := d.Info()
+			if e != nil {
+				return nil
+			}
+			startStr, _, _ := strings.Cut(d.Name(), "-")
+			start, _ := strconv.ParseInt(startStr, 10, 64)
+			bad = append(bad, diskBlock{app: strings.Split(rel, string(filepath.Separator))[0], data: strings.TrimSuffix(p, ".bad"), startMS: start, end: fi.ModTime()})
+		}
+		return nil
+	})
+	sort.Slice(bad, func(i, j int) bool { return bad[i].startMS < bad[j].startMS })
+	removeBad := func(b diskBlock) (freed int64) {
+		for _, p := range []string{b.data + ".bad", b.sidecar() + ".bad"} {
+			if fi, err := os.Stat(p); err == nil && os.Remove(p) == nil {
+				freed += fi.Size()
+			}
+		}
+		res.Deleted++
+		return freed
+	}
+
 	var rest []diskBlock
+	var keptBad []diskBlock
+	for _, b := range bad {
+		days, ok := retentionDays[b.app]
+		if !ok {
+			days = defaultDays
+		}
+		if now.Sub(b.end) > time.Duration(days)*24*time.Hour {
+			removeBad(b)
+		} else {
+			keptBad = append(keptBad, b)
+		}
+	}
 	for _, b := range blocks {
 		days, ok := retentionDays[b.app]
 		if !ok {
@@ -198,14 +264,26 @@ func Prune(root string, retentionDays map[string]int, defaultDays int, capBytes 
 	})
 
 	if size := dirSize(root); size > capBytes {
-		for _, pass := range []bool{true, false} { // uploaded first, then un-uploaded
-			for _, b := range rest {
-				if size <= capBytes {
-					break
-				}
-				if b.uploaded != pass {
-					continue
-				}
+		// uploaded first, then quarantined, then un-uploaded
+		for _, b := range rest {
+			if size <= capBytes {
+				break
+			}
+			if b.uploaded {
+				size -= remove(b)
+			}
+		}
+		for _, b := range keptBad {
+			if size <= capBytes {
+				break
+			}
+			size -= removeBad(b)
+		}
+		for _, b := range rest {
+			if size <= capBytes {
+				break
+			}
+			if !b.uploaded {
 				size -= remove(b)
 			}
 		}
@@ -225,7 +303,10 @@ func Prune(root string, retentionDays map[string]int, defaultDays int, capBytes 
 		return nil
 	})
 	for i := len(dirs) - 1; i >= 0; i-- {
-		os.Remove(dirs[i])
+		// Fresh dirs may be mid-write (writer MkdirAll -> CreateTemp); leave them.
+		if fi, err := os.Stat(dirs[i]); err == nil && now.Sub(fi.ModTime()) > orphanAge {
+			os.Remove(dirs[i])
+		}
 	}
 
 	res.DiskBytes = dirSize(root)
