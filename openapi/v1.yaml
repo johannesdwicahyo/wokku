@@ -394,6 +394,38 @@ components:
         updated_at:
           type: string
           format: date-time
+    LogDrain:
+      type: object
+      description: A destination the app's logs are forwarded to. The token is write-only
+        and never returned.
+      required:
+      - id
+      - kind
+      - url
+      - enabled
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - https
+          - syslog
+        url:
+          type: string
+          description: Display form, scheme://host[:port] with any path, query or
+            fragment shown as "/…" (they often carry tokens). Credentials belong in
+            the token, not the URL.
+        enabled:
+          type: boolean
+        last_error:
+          type: string
+          nullable: true
+        last_success_at:
+          type: string
+          format: date-time
+          nullable: true
     Domain:
       type: object
       required:
@@ -6877,6 +6909,152 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/api/v1/apps/{app_id}/log_drains":
+    parameters:
+    - name: app_id
+      in: path
+      schema:
+        type: string
+      description: App UUID or name
+      required: true
+    get:
+      summary: List the app's log drains
+      operationId: log_drains.list
+      tags:
+      - logs
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: log drains (token never included)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  "$ref": "#/components/schemas/LogDrain"
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '404':
+          description: unknown app, or an app of a team the caller does not belong to
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+    post:
+      summary: Add a log drain (max 3 per app, free)
+      operationId: log_drains.create
+      tags:
+      - logs
+      security:
+      - bearer: []
+      parameters: []
+      responses:
+        '201':
+          description: log drain added
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/LogDrain"
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '403':
+          description: caller is a viewer on the app's team
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '404':
+          description: unknown app, or an app of a team the caller does not belong to
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '422':
+          description: invalid or non-public URL, or the 3-drain limit is reached (validation_failed)
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - url
+              properties:
+                url:
+                  type: string
+                  example: https://logs.example.com/ingest
+                kind:
+                  type: string
+                  enum:
+                  - https
+                  - syslog
+                  description: Inferred from the URL scheme when omitted
+                token:
+                  type: string
+                  description: Optional bearer token sent to the destination; write-only
+  "/api/v1/apps/{app_id}/log_drains/{id}":
+    parameters:
+    - name: app_id
+      in: path
+      schema:
+        type: string
+      description: App UUID or name
+      required: true
+    - name: id
+      in: path
+      schema:
+        type: string
+        format: uuid
+      required: true
+    delete:
+      summary: Remove a log drain
+      operationId: log_drains.destroy
+      tags:
+      - logs
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: log drain removed
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - message
+                properties:
+                  message:
+                    type: string
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '403':
+          description: caller is a viewer on the app's team
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '404':
+          description: unknown log drain, or an app of a team the caller does not belong to
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/api/v1/apps/{app_id}/logs":
     parameters:
     - name: app_id
@@ -6974,6 +7152,10 @@ paths:
                     enum:
                     - durable
                     - live
+                  truncated:
+                    type: boolean
+                    description: Present (true) only when a durable search stopped
+                      at its scan budget; narrow since/until to see older matches.
         '502':
           description: durable store empty and the live SSH tail failed (dokku_command_failed)
           content:

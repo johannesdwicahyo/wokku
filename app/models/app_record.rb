@@ -101,6 +101,8 @@ class AppRecord < ApplicationRecord
   # Telemetry tables: no callbacks or children, and an app holds thousands
   # of rows. :destroy deleted them one by one (18k queries, 53 s → 504).
   has_many :logs, dependent: :delete_all
+  has_many :log_blocks, dependent: :delete_all
+  has_many :log_drains, dependent: :destroy
   has_many :request_samples, dependent: :delete_all
   has_many :request_aggregates, dependent: :delete_all
   has_many :metric_hourly, dependent: :delete_all

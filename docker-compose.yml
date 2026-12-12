@@ -25,6 +25,8 @@ services:
       SECRET_KEY_BASE: "${SECRET_KEY_BASE:?generate one with openssl rand -hex 64}"
       WOKKU_CONTROL_PLANE_UPSTREAM: 127.0.0.1:3000
       WOKKU_CANONICAL_DOMAIN: ${WOKKU_CANONICAL_DOMAIN:-localhost}
+    # Uploaded log blocks live in /rails/storage/logs; keep them across recreates.
+    volumes: ["storage:/rails/storage"]
     depends_on:
       db:
         condition: service_healthy
@@ -42,3 +44,4 @@ services:
       retries: 10
 volumes:
   pgdata:
+  storage:

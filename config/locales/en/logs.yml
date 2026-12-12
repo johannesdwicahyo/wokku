@@ -1,0 +1,25 @@
+en:
+  activerecord:
+    errors:
+      models:
+        log_drain:
+          attributes:
+            url:
+              userinfo: "must not contain a username or password — put the credential in the Token field"
+  logs:
+    search_truncated: "Search stopped early — narrow the time range to see older matches."
+    drains:
+      title: "Log drains"
+      subtitle: "Forward this app's logs to your own HTTPS or syslog+TLS endpoint. Free, up to 3 per app."
+      empty: "No log drains yet."
+      url: "Destination URL"
+      url_placeholder: "https://logs.example.com/ingest or syslog+tls://logs.example.com:6514"
+      token: "Token (optional)"
+      add: "Add drain"
+      remove: "Remove"
+      confirm_remove: "Remove this log drain?"
+      last_error: "Last error"
+      last_success: "Last delivered"
+      never: "Nothing delivered yet"
+      added: "Log drain added."
+      removed: "Log drain removed."

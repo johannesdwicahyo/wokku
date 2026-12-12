@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 
 	"wokku.cloud/wokkud/internal/cronrun"
@@ -36,6 +37,7 @@ type Client struct {
 	version     string
 	http        *http.Client
 	envHTTP     *http.Client
+	uploadHTTP  *http.Client
 	backoffBase time.Duration
 }
 
@@ -51,7 +53,9 @@ func New(baseURL, token, version string) *Client {
 		// timeout was tripping on tail latency and skipping the fire as
 		// env_fetch_failed — a silently missed cron run, not just a slow
 		// one. Give it its own longer budget.
-		envHTTP:     &http.Client{Timeout: 30 * time.Second},
+		envHTTP: &http.Client{Timeout: 30 * time.Second},
+		// Log blocks are up to a few MiB; the shared 5s budget is too tight.
+		uploadHTTP:  &http.Client{Timeout: 60 * time.Second},
 		backoffBase: time.Second,
 	}
 }
@@ -496,4 +500,112 @@ func (c *Client) post(path string, payload any) ([]byte, error) {
 		return nil, &httpError{path: path, status: resp.StatusCode}
 	}
 	return data, nil
+}
+
+// LogBlockMeta describes one closed gzip NDJSON log block (sidecar + upload metadata).
+type LogBlockMeta struct {
+	App    string    `json:"app"`
+	Start  time.Time `json:"start"`
+	End    time.Time `json:"end"`
+	Lines  int       `json:"lines"`
+	Errors int       `json:"errors"`
+	Bytes  int64     `json:"bytes"`
+	SHA256 string    `json:"sha256"`
+	Path   string    `json:"path"`
+}
+
+// LogsConfig is the per-app logs settings payload (retention, rate limit, drains).
+type LogsConfig struct {
+	Apps map[string]AppLogsConfig `json:"apps"`
+}
+
+type AppLogsConfig struct {
+	RetentionDays int           `json:"retention_days"`
+	RateLimit     float64       `json:"rate_limit"`
+	Burst         int           `json:"burst"`
+	Drains        []DrainConfig `json:"drains"`
+}
+
+type DrainConfig struct {
+	ID    string `json:"id"`
+	Kind  string `json:"kind"`
+	URL   string `json:"url"`
+	Token string `json:"token"`
+}
+
+type DrainStatus struct {
+	ID            string    `json:"id"`
+	LastError     string    `json:"last_error"`
+	LastSuccessAt time.Time `json:"last_success_at"`
+	Dropped       int       `json:"dropped"`
+}
+
+type LogsStatus struct {
+	Drains           []DrainStatus  `json:"drains"`
+	Dropped          map[string]int `json:"dropped"`
+	DiskBytes        int64          `json:"disk_bytes"`
+	PrunedUnuploaded int            `json:"pruned_unuploaded"`
+}
+
+// UploadLogBlock streams one gzip block. Any 2xx (201 created, 200 duplicate,
+// 202 unknown app discarded) is success; no retry here — the uploader owns it.
+func (c *Client) UploadLogBlock(meta LogBlockMeta, body io.Reader) (int, error) {
+	const path = "/api/v1/agent/logs/blocks"
+	req, err := http.NewRequest(http.MethodPost, c.baseURL+path, body)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Content-Type", "application/gzip")
+	req.Header.Set("X-Wokku-App", meta.App)
+	req.Header.Set("X-Wokku-Start", strconv.FormatInt(meta.Start.UTC().UnixMilli(), 10))
+	req.Header.Set("X-Wokku-End", strconv.FormatInt(meta.End.UTC().UnixMilli(), 10))
+	req.Header.Set("X-Wokku-Lines", strconv.Itoa(meta.Lines))
+	req.Header.Set("X-Wokku-Errors", strconv.Itoa(meta.Errors))
+	req.Header.Set("X-Wokku-Sha256", meta.SHA256)
+	resp, err := c.uploadHTTP.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return resp.StatusCode, &httpError{path: path, status: resp.StatusCode}
+	}
+	return resp.StatusCode, nil
+}
+
+// GetLogsConfig sends If-None-Match; 304 returns (nil, etag, false, nil).
+func (c *Client) GetLogsConfig(etag string) (*LogsConfig, string, bool, error) {
+	const path = "/api/v1/agent/logs/config"
+	req, err := http.NewRequest(http.MethodGet, c.baseURL+path, nil)
+	if err != nil {
+		return nil, etag, false, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, etag, false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified {
+		return nil, etag, false, nil
+	}
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode >= 300 {
+		return nil, etag, false, &httpError{path: path, status: resp.StatusCode}
+	}
+	cfg := &LogsConfig{}
+	if err := json.Unmarshal(data, cfg); err != nil {
+		return nil, etag, false, err
+	}
+	return cfg, resp.Header.Get("ETag"), true, nil
+}
+
+func (c *Client) PostLogsStatus(s LogsStatus) error {
+	_, err := c.post("/api/v1/agent/logs/status", s)
+	return err
 }

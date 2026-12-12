@@ -3,6 +3,9 @@
   <% if @has_persisted && params[:source] != "live" %>
     <%# Persisted logs from the Log table (Vector-ingested). %>
     <% reversed = @persisted_logs.reverse %>
+    <% if @search_truncated %>
+      <p class="text-[10px] text-warn mb-2 font-sans"><%= t("logs.search_truncated") %></p>
+    <% end %>
     <% if reversed.any? %>
       <div class="text-[10px] text-dim mb-2 font-sans">
         Showing <%= reversed.size %> rows from

@@ -70,6 +70,16 @@ Jalankan ulang installer. Installer akan menarik kode terbaru dan mem-build ulan
 sudo bash /opt/wokku/install.sh
 ```
 
+## Upgrade ke volume storage
+
+Service `web` sekarang me-mount volume `storage` di `/rails/storage`, tempat control plane menyimpan blok log yang diunggah. Setelah menarik rilis yang menyertakannya, jalankan `docker compose up -d` di `/opt/wokku` agar container dibuat ulang dengan volume tersebut. Tanpa volume ini, log yang tersimpan di sana hilang setiap kali container dibuat ulang.
+
+## Log
+
+- **Di setiap host:** `wokkud` menyimpan log app di `/var/lib/wokku/logs`. `WOKKUD_LOGS_CAP_BYTES` membatasi folder itu (default 5 GiB, sekitar 5368709120 byte); data paling lama dihapus lebih dulu. Atur di `/etc/wokkud/env` di setiap server, lalu jalankan `systemctl restart wokkud-logs`. Nilainya tetap ada saat installer server dijalankan ulang.
+- **Di control plane:** blok log yang diunggah ada di `storage/logs` (`/rails/storage/logs` di dalam container, pada volume `storage`). `WOKKU_LOG_RETENTION_DAYS` mengatur berapa lama log disimpan (default 7). Atur di `/opt/wokku/.env`, lalu jalankan `docker compose up -d`.
+- **Drain:** kirim log app ke layanan eksternal lewat HTTPS atau syslog+TLS. Drain gratis untuk setiap app. Setiap app bisa punya maksimal 3 drain, dan alamat internal atau privat ditolak. Taruh kredensial di kolom token drain, bukan di URL.
+
 ## Jaringan per tim
 
 **Jaringan per tim.** Install baru memisahkan setiap tim di jaringannya sendiri. Untuk mengganti install yang sudah di-upgrade: jalankan `docker compose exec web bin/rails wokku:networks:reconverge`, set `WOKKU_NETWORK_LEGACY_ATTACH=0` di `.env`, jalankan `docker compose up -d`, lalu jalankan reconverge sekali lagi.

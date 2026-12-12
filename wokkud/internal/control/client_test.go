@@ -3,8 +3,10 @@ package control
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -612,5 +614,114 @@ func TestImageScanClaimRefusedAndReport409IsFinal(t *testing.T) {
 			t.Errorf("%d must be final: %v, %d calls", code, err, calls.Load())
 		}
 		srv.Close()
+	}
+}
+
+func TestUploadLogBlockHeaders(t *testing.T) {
+	start := time.UnixMilli(1700000000123).UTC()
+	end := time.UnixMilli(1700000060456).UTC()
+	meta := LogBlockMeta{App: "myapp", Start: start, End: end, Lines: 12, Errors: 3, SHA256: "abc123"}
+	status := 201
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/agent/logs/blocks" {
+			t.Errorf("req: %s %s", r.Method, r.URL.Path)
+		}
+		want := map[string]string{
+			"Authorization":  "Bearer tok",
+			"Content-Type":   "application/gzip",
+			"X-Wokku-App":    "myapp",
+			"X-Wokku-Start":  "1700000000123",
+			"X-Wokku-End":    "1700000060456",
+			"X-Wokku-Lines":  "12",
+			"X-Wokku-Errors": "3",
+			"X-Wokku-Sha256": "abc123",
+		}
+		for k, v := range want {
+			if got := r.Header.Get(k); got != v {
+				t.Errorf("%s = %q, want %q", k, got, v)
+			}
+		}
+		b, _ := io.ReadAll(r.Body)
+		if string(b) != "gzbytes" {
+			t.Errorf("body = %q", b)
+		}
+		w.WriteHeader(status)
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "tok", "0.1.0")
+
+	for _, s := range []int{201, 202} {
+		status = s
+		got, err := c.UploadLogBlock(meta, strings.NewReader("gzbytes"))
+		if err != nil || got != s {
+			t.Errorf("status %d: got %d, %v", s, got, err)
+		}
+	}
+	status = 422
+	got, err := c.UploadLogBlock(meta, strings.NewReader("gzbytes"))
+	if err == nil || got != 422 || !strings.Contains(err.Error(), "422") {
+		t.Errorf("422: got %d, %v", got, err)
+	}
+}
+
+func TestGetLogsConfigETag(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/agent/logs/config" || r.Header.Get("Authorization") != "Bearer tok" {
+			t.Errorf("req: %s auth %q", r.URL.Path, r.Header.Get("Authorization"))
+		}
+		if r.Header.Get("If-None-Match") == `"v1"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `"v1"`)
+		fmt.Fprint(w, `{"apps":{"myapp":{"retention_days":7,"rate_limit":200,"burst":2000,"drains":[{"id":"d1","kind":"https","url":"https://example.com/x","token":"t"}]}}}`)
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "tok", "0.1.0")
+
+	cfg, etag, changed, err := c.GetLogsConfig("")
+	if err != nil || !changed || etag != `"v1"` {
+		t.Fatalf("first: %v %q %v", err, etag, changed)
+	}
+	a := cfg.Apps["myapp"]
+	if a.RetentionDays != 7 || a.RateLimit != 200 || a.Burst != 2000 || len(a.Drains) != 1 || a.Drains[0].URL != "https://example.com/x" || a.Drains[0].Token != "t" {
+		t.Errorf("cfg: %+v", a)
+	}
+	cfg, etag, changed, err = c.GetLogsConfig(etag)
+	if err != nil || changed || cfg != nil || etag != `"v1"` {
+		t.Errorf("second: %v %v %q %v", cfg, err, etag, changed)
+	}
+}
+
+func TestPostLogsStatus(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/agent/logs/status" || r.Header.Get("Authorization") != "Bearer tok" {
+			t.Errorf("req: %s", r.URL.Path)
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "tok", "0.1.0")
+	err := c.PostLogsStatus(LogsStatus{
+		Drains:           []DrainStatus{{ID: "d1", LastError: "boom", LastSuccessAt: time.Unix(1700000000, 0).UTC(), Dropped: 2}},
+		Dropped:          map[string]int{"myapp": 5},
+		DiskBytes:        99,
+		PrunedUnuploaded: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"drains", "dropped", "disk_bytes", "pruned_unuploaded"} {
+		if _, ok := got[k]; !ok {
+			t.Errorf("missing key %s in %v", k, got)
+		}
+	}
+	d := got["drains"].([]any)[0].(map[string]any)
+	for _, k := range []string{"id", "last_error", "last_success_at", "dropped"} {
+		if _, ok := d[k]; !ok {
+			t.Errorf("missing drain key %s", k)
+		}
 	}
 }

@@ -82,6 +82,29 @@ RSpec.describe "Rack::Attack agent API throttles", type: :request do
     end
   end
 
+  describe "logs unit (/api/v1/agent/logs/*)" do
+    def logs_get(ip, bearer = token)
+      get "/api/v1/agent/logs/config", headers: { "Authorization" => "Bearer #{bearer}" }, env: { "REMOTE_ADDR" => ip }
+    end
+
+    it "does not spend the agent/token budget" do
+      600.times { logs_get("10.20.0.10") }
+      agent_get("10.20.0.10")
+      expect(response).not_to have_http_status(:too_many_requests)
+    end
+
+    it "has its own 1200/min per-token bucket" do
+      1200.times do
+        logs_get("10.20.0.11")
+        expect(response).not_to have_http_status(:too_many_requests)
+      end
+      logs_get("10.20.0.11")
+      expect(response).to have_http_status(:too_many_requests)
+      agent_get("10.20.0.11")
+      expect(response).not_to have_http_status(:too_many_requests)
+    end
+  end
+
   it "never logs the raw token or its full digest" do
     lines = []
     allow(Rails.logger).to receive(:warn).and_wrap_original { |m, msg| lines << msg.to_s; m.call(msg) }

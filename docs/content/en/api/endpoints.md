@@ -68,6 +68,8 @@ Creating an app (`POST /apps`) needs a `server_id`. Take the `id` from `GET /ser
 | GET, POST | `/apps/:app_id/domains` | List or add (`{"hostname": "…"}`) |
 | DELETE | `/apps/:app_id/domains/:id` | Remove |
 | POST | `/apps/:app_id/domains/:id/ssl` | Issue a certificate |
+| GET, POST | `/apps/:app_id/log_drains` | List or add a log drain (`{"url": "…", "token": "…"}`; https or syslog+tls, max 3, free) |
+| DELETE | `/apps/:app_id/log_drains/:id` | Remove a log drain |
 
 ## Logs and monitoring
 

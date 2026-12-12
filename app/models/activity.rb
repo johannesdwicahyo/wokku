@@ -31,6 +31,8 @@ class Activity < ApplicationRecord
     "domain.added" => "added domain to",
     "domain.removed" => "removed domain from",
     "domain.ssl_enabled" => "enabled SSL on",
+    "log_drain.added" => "added log drain to",
+    "log_drain.removed" => "removed log drain from",
     "ssh_key.added" => "added SSH key",
     "ssh_key.removed" => "removed SSH key",
     "billing.deposit" => "deposited to wallet",

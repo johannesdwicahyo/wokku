@@ -93,6 +93,7 @@ Rails.application.routes.draw do
       end
       resources :deploys, only: [ :show ], controller: "deploys"
       resource :logs, only: [ :show ], controller: "logs"
+      resources :log_drains, only: [ :create, :destroy ], controller: "log_drains"
       resource :metrics, only: [ :show ], controller: "metrics"
       # Per-app HTTP-request monitor (req-rate, p50/p95, error %) backed
       # by Vector-shipped RequestAggregate buckets. Distinct from the
@@ -316,6 +317,7 @@ Rails.application.routes.draw do
         resource :ps, only: [ :show, :update ], controller: "ps"
         resource :checks, only: [ :show, :update ], controller: "checks"
         resources :logs, only: [ :index ]
+        resources :log_drains, only: [ :index, :create, :destroy ]
         resources :deploys, only: [ :index, :show, :create ] do
           collection do
             post :uploads, to: "deploy_uploads#create"
@@ -437,6 +439,10 @@ Rails.application.routes.draw do
         # firing each entry so values are always current. cron_runs is
         # handled by Api::V1::Agent::CronRunsController.
         get "cron/config",     to: "cron_configs#show"
+        # wokkud logs unit: block upload, config (ETag/304), status gauges.
+        post "logs/blocks", to: "log_blocks#create"
+        get  "logs/config", to: "log_configs#show"
+        post "logs/status", to: "log_statuses#create"
         get "apps/:name/env",  to: "app_envs#show", constraints: { name: /[a-z][a-z0-9-]{0,62}/ }
         post "cron_runs",      to: "cron_runs#create"
         post "storage_backup_runs", to: "storage_backup_runs#create"

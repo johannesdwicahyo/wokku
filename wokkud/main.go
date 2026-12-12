@@ -37,6 +37,9 @@ var volumeCache = vitals.NewUsageCache()
 var appStatsCache = &vitals.AppStatsCache{TTL: time.Minute}
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "logs" {
+		os.Exit(logsMain())
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "wokkud:", err)
