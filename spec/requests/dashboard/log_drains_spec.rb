@@ -16,7 +16,7 @@ RSpec.describe "Dashboard::LogDrains", type: :request do
     app_record.log_drains.first.update!(last_error: "<b>bad</b>")
 
     get "/dashboard/apps/#{app_record.id}/logs"
-    expect(response.body).to include("https://logs.example.com/in", "&lt;b&gt;bad&lt;/b&gt;")
+    expect(response.body).to include("https://logs.example.com/…", "&lt;b&gt;bad&lt;/b&gt;")
     expect(response.body).not_to include("s3cret")
   end
 
@@ -37,10 +37,12 @@ RSpec.describe "Dashboard::LogDrains", type: :request do
     viewer = User.create!(email: "drain-dash-viewer2@example.com", password: "password123456")
     TeamMembership.create!(user: viewer, team: app_record.team, role: :viewer)
     create(:log_drain, app_record: app_record, url: "https://logs.example.com/in?api_key=s3cretq")
+    create(:log_drain, app_record: app_record, url: "https://collectors.example.com/receiver/v1/http/SUMOpathTok3n")
     sign_in viewer
     get "/dashboard/apps/#{app_record.id}/logs"
-    expect(response.body).to include("https://logs.example.com/in?…")
+    expect(response.body).to include("https://logs.example.com/…", "https://collectors.example.com/…")
     expect(response.body).not_to include("s3cretq")
+    expect(response.body).not_to include("SUMOpathTok3n")
   end
 
   it "blocks a viewer from creating" do

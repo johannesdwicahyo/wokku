@@ -33,18 +33,26 @@ RSpec.describe LogDrain do
   end
 
   describe "#display_url" do
-    it "masks the query and drops the fragment" do
+    it "hides path, query and fragment behind /…" do
       expect(build(:log_drain, url: "https://logs.example.com:8443/in/x?api_key=s3cret#f").display_url)
-        .to eq("https://logs.example.com:8443/in/x?…")
+        .to eq("https://logs.example.com:8443/…")
     end
 
-    it "leaves a plain URL alone" do
-      expect(build(:log_drain, url: "https://logs.example.com/in").display_url).to eq("https://logs.example.com/in")
+    it "hides path tokens (Sumo Logic, Loggly styles)" do
+      expect(build(:log_drain, url: "https://endpoint1.collection.example.com/receiver/v1/http/SUMOtok3n").display_url)
+        .to eq("https://endpoint1.collection.example.com/…")
+      expect(build(:log_drain, url: "https://logs-01.example.com/inputs/LOGGLYtok3n/tag/http/").display_url)
+        .to eq("https://logs-01.example.com/…")
+    end
+
+    it "shows a bare host as-is" do
+      expect(build(:log_drain, url: "https://logs.example.com").display_url).to eq("https://logs.example.com")
+      expect(build(:log_drain, url: "https://logs.example.com/").display_url).to eq("https://logs.example.com")
       expect(build(:log_drain, url: "syslog+tls://logs.example.com:6514").display_url).to eq("syslog+tls://logs.example.com:6514")
     end
 
     it "strips userinfo on legacy rows" do
-      expect(build(:log_drain, url: "https://u:p@logs.example.com/in").display_url).to eq("https://logs.example.com/in")
+      expect(build(:log_drain, url: "https://u:p@logs.example.com/in").display_url).to eq("https://logs.example.com/…")
     end
   end
 

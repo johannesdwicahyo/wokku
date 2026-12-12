@@ -414,8 +414,9 @@ components:
           - syslog
         url:
           type: string
-          description: Display form. Any query string is masked as "?…"; credentials
-            belong in the token, not the URL.
+          description: Display form, scheme://host[:port] with any path, query or
+            fragment shown as "/…" (they often carry tokens). Credentials belong in
+            the token, not the URL.
         enabled:
           type: boolean
         last_error:

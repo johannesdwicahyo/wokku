@@ -12,7 +12,7 @@ RSpec.describe "API v1 log drains", type: :request do
     post base, params: { url: "https://logs.example.com/in", token: "s3cret" }, headers: headers
     expect(response).to have_http_status(:created)
     body = JSON.parse(response.body)
-    expect(body).to include("kind" => "https", "url" => "https://logs.example.com/in", "enabled" => true)
+    expect(body).to include("kind" => "https", "url" => "https://logs.example.com/…", "enabled" => true)
     expect(body.keys).not_to include("token")
     expect(response.body).not_to include("s3cret")
   end
@@ -32,9 +32,11 @@ RSpec.describe "API v1 log drains", type: :request do
 
   it "lists the display form of the URL, never its query secret" do
     create(:log_drain, app_record: app_record, url: "https://logs.example.com/in?api_key=s3cretq")
+    create(:log_drain, app_record: app_record, url: "https://collectors.example.com/receiver/v1/http/SUMOpathTok3n")
     get base, headers: headers
-    expect(JSON.parse(response.body).first["url"]).to eq("https://logs.example.com/in?…")
+    expect(JSON.parse(response.body).map { _1["url"] }).to eq([ "https://logs.example.com/…", "https://collectors.example.com/…" ])
     expect(response.body).not_to include("s3cretq")
+    expect(response.body).not_to include("SUMOpathTok3n")
   end
 
   it "422s on a URL with credentials" do

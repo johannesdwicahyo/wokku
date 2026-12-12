@@ -17,12 +17,15 @@ class LogDrain < ApplicationRecord
   validate :public_destination
   validate :under_per_app_limit
 
-  # What team members (viewers included) see: no userinfo, query masked,
-  # fragment dropped. Logs::ConfigBuilder still sends the full URL to the host.
+  # What team members (viewers included) see: scheme://host[:port], plus "/…"
+  # when anything follows. Paths carry tokens too (Sumo /receiver/v1/http/<t>,
+  # Loggly /inputs/<t>/…), so no path, query, fragment or userinfo is shown.
+  # Logs::ConfigBuilder still sends the full URL to the host.
   def display_url
     u = URI.parse(url.to_s)
     port = ":#{u.port}" if u.port && u.port != u.default_port
-    "#{u.scheme}://#{u.host}#{port}#{u.path}#{'?…' if u.query}"
+    rest = "/…" if u.path.to_s.delete_prefix("/").present? || u.query || u.fragment
+    "#{u.scheme}://#{u.host}#{port}#{rest}"
   rescue URI::InvalidURIError
     ""
   end
