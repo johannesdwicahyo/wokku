@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"wokku.cloud/wokkud/internal/control"
 )
@@ -266,5 +267,71 @@ func TestConfigureReplaces(t *testing.T) {
 	time.Sleep(1200 * time.Millisecond) // longer than one flush interval
 	if _, n := rec.total(); n != 1 {
 		t.Fatalf("removed drain still delivered: %d lines", n)
+	}
+}
+
+func TestSyslogCloseUnblocksStuckWrite(t *testing.T) {
+	srv := httptest.NewUnstartedServer(nil)
+	srv.StartTLS()
+	defer srv.Close()
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", srv.TLS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	handshook := make(chan net.Conn, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		c.(*tls.Conn).Handshake()
+		handshook <- c // never read: the client's writes back up
+	}()
+
+	d := testDrains(srv)
+	d.Configure(map[string][]control.DrainConfig{"shop": {{ID: "s1", Kind: "syslog", URL: "syslog+tls://" + ln.Addr().String()}}})
+	big := strings.Repeat("x", MaxLineBytes)
+	for i := 0; i < drainBuffer; i++ {
+		d.Send("shop", Line{M: big})
+	}
+	var c net.Conn
+	select {
+	case c = <-handshook:
+		defer c.Close()
+	case <-time.After(5 * time.Second):
+		t.Fatal("no connection")
+	}
+	time.Sleep(300 * time.Millisecond) // let the worker block in Write
+	start := time.Now()
+	d.Close()
+	if el := time.Since(start); el > time.Second {
+		t.Fatalf("Close took %v with a stuck write", el)
+	}
+}
+
+func TestNewDrainsNilDialerIsGuarded(t *testing.T) {
+	hit := false
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit = true }))
+	defer srv.Close()
+	d := NewDrains(nil)
+	d.tlsConf = &tls.Config{RootCAs: srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs} // cert trust only
+	defer d.Close()
+	d.Configure(map[string][]control.DrainConfig{"shop": {{ID: "d1", Kind: "https", URL: srv.URL}}})
+	d.Send("shop", line(1, ""))
+	waitFor(t, "an error", func() bool { return d.Status()[0].LastError != "" })
+	if e := d.Status()[0].LastError; !strings.Contains(e, "blocked") {
+		t.Fatalf("LastError = %q, want blocked", e)
+	}
+	if hit {
+		t.Fatal("request reached a loopback server")
+	}
+}
+
+func TestLastErrorTruncationValidUTF8(t *testing.T) {
+	dr := &drain{}
+	dr.fail(fmt.Errorf("x%s", strings.Repeat("é", maxErrLen)), 0) // 'x' shifts runes off even byte offsets
+	if !utf8.ValidString(dr.lastErr) || len(dr.lastErr) > maxErrLen || len(dr.lastErr) < maxErrLen-utf8.UTFMax {
+		t.Fatalf("lastErr invalid or wrong length (%d bytes): %q", len(dr.lastErr), dr.lastErr)
 	}
 }

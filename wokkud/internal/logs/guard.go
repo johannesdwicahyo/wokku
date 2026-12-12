@@ -11,10 +11,15 @@ import (
 // Ranges the netip predicates don't cover. Loopback, RFC 1918, ULA,
 // link-local, multicast and unspecified are checked via netip methods.
 var blockedPrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),          // "this network"
-	netip.MustParsePrefix("100.64.0.0/10"),      // CGNAT
-	netip.MustParsePrefix("255.255.255.255/32"), // broadcast
-	netip.MustParsePrefix("64:ff9b::/96"),       // NAT64: could translate to a private IPv4
+	netip.MustParsePrefix("0.0.0.0/8"),     // "this network"
+	netip.MustParsePrefix("100.64.0.0/10"), // CGNAT
+	netip.MustParsePrefix("198.18.0.0/15"), // benchmarking
+	netip.MustParsePrefix("240.0.0.0/4"),   // reserved, incl. broadcast
+	netip.MustParsePrefix("::/96"),         // IPv4-compatible ::a.b.c.d (Unmap only handles ::ffff:)
+	netip.MustParsePrefix("64:ff9b::/96"),  // NAT64: could translate to a private IPv4
+	netip.MustParsePrefix("2001::/32"),     // Teredo: embeds an IPv4
+	netip.MustParsePrefix("2002::/16"),     // 6to4: embeds an IPv4
+	netip.MustParsePrefix("fec0::/10"),     // deprecated site-local
 }
 
 // BlockedIP reports whether a drain may not connect to ip: anything internal,

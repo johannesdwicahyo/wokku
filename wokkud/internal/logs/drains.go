@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"wokku.cloud/wokkud/internal/control"
 )
@@ -59,8 +60,11 @@ type drain struct {
 	lastOK  time.Time
 }
 
-// NewDrains uses dialer for every drain connection; pass GuardedDialer.
+// NewDrains uses dialer for every drain connection; nil means GuardedDialer(nil).
 func NewDrains(dialer *net.Dialer) *Drains {
+	if dialer == nil {
+		dialer = GuardedDialer(nil)
+	}
 	host, err := os.Hostname()
 	if err != nil || host == "" || strings.ContainsAny(host, " \t") {
 		host = "-"
@@ -205,7 +209,11 @@ func (dr *drain) fail(err error, lines int) {
 	}
 	msg := err.Error()
 	if len(msg) > maxErrLen {
-		msg = msg[:maxErrLen]
+		cut := maxErrLen
+		for cut > 0 && !utf8.RuneStart(msg[cut]) {
+			cut--
+		}
+		msg = msg[:cut]
 	}
 	dr.mu.Lock()
 	dr.lastErr = msg
@@ -298,9 +306,15 @@ func (d *Drains) runSyslog(dr *drain, u *url.URL) {
 	}
 	dialer := &tls.Dialer{NetDialer: d.dialer, Config: d.tlsConfig(u.Hostname())}
 	var conn net.Conn
+	unwatch := func() bool { return false }
+	closeConn := func() {
+		unwatch()
+		conn.Close()
+		conn = nil
+	}
 	defer func() {
 		if conn != nil {
-			conn.Close()
+			closeConn()
 		}
 	}()
 	wait := syslogBackoff
@@ -315,13 +329,15 @@ func (d *Drains) runSyslog(dr *drain, u *url.URL) {
 		}
 		err := error(nil)
 		if conn == nil {
-			conn, err = dialer.DialContext(dr.ctx, "tcp", addr)
+			if conn, err = dialer.DialContext(dr.ctx, "tcp", addr); err == nil {
+				c := conn
+				unwatch = context.AfterFunc(dr.ctx, func() { c.Close() }) // Close unblocks a stuck Write
+			}
 		}
 		if err == nil {
 			conn.SetWriteDeadline(time.Now().Add(drainTimeout))
 			if _, err = conn.Write(buf.Bytes()); err != nil {
-				conn.Close()
-				conn = nil
+				closeConn()
 			}
 		}
 		if err == nil {

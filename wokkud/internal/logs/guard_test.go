@@ -28,7 +28,18 @@ func TestBlockedIP(t *testing.T) {
 		"::ffff:127.0.0.1":   true,
 		"203.0.113.7":        true, // extra (host / control-plane IP)
 		"::ffff:203.0.113.7": true,
+		"::7f00:1":           true, // IPv4-compatible ::127.0.0.1
+		"::a00:1":            true, // IPv4-compatible ::10.0.0.1
+		"2002:7f00:1::1":     true, // 6to4
+		"2001:0:1::1":        true, // Teredo
+		"240.0.0.1":          true,
+		"255.255.255.255":    true,
+		"198.18.0.1":         true,
+		"198.19.255.1":       true,
+		"fec0::1":            true, // site-local
+		"64:ff9b::a00:1":     true, // NAT64
 		"1.1.1.1":            false,
+		"2001:4860::8888":    false, // 2001::/32 must not swallow 2001:4860::
 		"2606:4700::1111":    false,
 		"::ffff:1.1.1.1":     false,
 	}
