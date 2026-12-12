@@ -116,6 +116,41 @@ module Logs
     end
     private_class_method :parse_cursor
 
+    # Deletes the app's block rows and its directory. Safe if either is missing;
+    # rm_rf unlinks a symlinked dir rather than following it.
+    def self.destroy_app!(app)
+      LogBlock.where(app_record_id: app.id).delete_all
+      FileUtils.rm_rf(root.join(app.id.to_s))
+    end
+
+    # Deletes blocks (row + file) that ended before `cutoff`, in batches.
+    # A missing file is fine. Returns the number of rows deleted.
+    def self.prune_app!(app, cutoff)
+      deleted = 0
+      app.log_blocks.where("ended_at < ?", cutoff).in_batches(of: 500) do |batch|
+        batch.pluck(:path).each { |rel| File.delete(root.join(rel)) rescue nil } # ponytail: ENOENT/odd paths ignored
+        deleted += batch.delete_all
+      end
+      deleted
+    end
+
+    # Removes app directories whose app is gone, then empty date/app dirs.
+    # Never descends into symlinks.
+    def self.sweep!
+      return unless root.directory?
+      real_dirs = ->(dir) { Dir.children(dir).map { |n| File.join(dir, n) }.select { |d| File.lstat(d).directory? } }
+      dirs = real_dirs.call(root.to_s)
+      live = AppRecord.where(id: dirs.map { |d| File.basename(d) }.grep(/\A[0-9a-f-]{32,36}\z/i)).pluck(:id).map(&:to_s)
+      dirs.each do |app_dir|
+        if File.basename(app_dir).match?(/\A[0-9a-f-]{32,36}\z/i) && !live.include?(File.basename(app_dir))
+          FileUtils.rm_rf(app_dir)
+          next
+        end
+        real_dirs.call(app_dir).each { |d| Dir.rmdir(d) rescue nil }
+        Dir.rmdir(app_dir) rescue nil
+      end
+    end
+
     # Streams `io` to a temp file next to its destination while hashing, then
     # renames into place once the sha matches. Returns [status, LogBlock|nil].
     def self.ingest!(server:, app_name:, started_at:, ended_at:, line_count:, error_count:, sha256:, io:)

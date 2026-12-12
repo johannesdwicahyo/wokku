@@ -81,6 +81,8 @@ module Apps
 
       best_effort("remove bare git repo #{@app.name}", step: "Removing git repository") { Git::BareRepo.new(@app.name).remove! }
 
+      best_effort("delete logs for #{@app.name}") { Logs::Store.destroy_app!(@app) }
+
       # Must succeed or raise — deletion converges on the app row going away
       # even if DB teardown below fails; a stuck app row would not.
       @progress&.step("Deleting app record, config and history", :running)

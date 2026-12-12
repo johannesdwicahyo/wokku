@@ -1,0 +1,60 @@
+require "rails_helper"
+require "rake"
+
+RSpec.describe "wokku:logs:convert_rows" do
+  let(:root) { Pathname.new(Dir.mktmpdir) }
+  let(:app) { create(:app_record) }
+  let(:task) { Rake::Task["wokku:logs:convert_rows"] }
+
+  before(:all) { Rails.application.load_tasks unless Rake::Task.task_defined?("wokku:logs:convert_rows") }
+
+  before do
+    stub_const("ENV", ENV.to_hash.merge("WOKKU_LOGS_STORE" => root.to_s))
+    t = Time.utc(2026, 12, 1, 10, 0, 5)
+    [ [ t, "wokku-#{app.name}-worker.1", "error", "boom" ],
+      [ t + 10, "wokku-#{app.name}-web.1", nil, "a" ],
+      [ t + 70, "other", nil, "b" ] ].each do |ts, c, l, line|
+      Log.create!(server: app.server, app_record: app, container: c, ts: ts, level: l, line: line)
+    end
+    create(:dyno_allocation, app_record: app, process_type: "worker") rescue nil
+    task.reenable
+  end
+
+  after { FileUtils.rm_rf(root) }
+
+  def run(ids = app.id.to_s)
+    task.reenable
+    capture_stdout { task.invoke(ids) }
+  end
+
+  def capture_stdout
+    old = $stdout
+    $stdout = StringIO.new
+    yield
+    $stdout.string
+  ensure
+    $stdout = old
+  end
+
+  it "writes one block per minute with correct counts and readable lines" do
+    out = run
+    expect(app.log_blocks.order(:started_at).pluck(:line_count, :error_count)).to eq([ [ 2, 1 ], [ 1, 0 ] ])
+    expect(out).not_to include("boom")
+    lines = Logs::Store.search(app, limit: 10).lines
+    expect(lines.map(&:line)).to contain_exactly("boom", "a", "b")
+    expect(lines.find { _1.line == "boom" }.process).to eq("worker")
+    expect(lines.find { _1.line == "b" }.process).to eq("web")
+  end
+
+  it "is idempotent" do
+    run
+    expect { run }.not_to change(LogBlock, :count)
+  end
+
+  it "writes nothing on DRY_RUN" do
+    stub_const("ENV", ENV.to_hash.merge("WOKKU_LOGS_STORE" => root.to_s, "DRY_RUN" => "1"))
+    out = run
+    expect(LogBlock.count).to eq(0)
+    expect(out).to include("3 rows -> 2 blocks")
+  end
+end

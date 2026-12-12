@@ -114,3 +114,8 @@ production:
     class: SignInCodeJanitorJob
     schedule: every day at 3:20am
     queue: default
+
+  log_blocks_prune:
+    class: LogBlocksPruneJob
+    schedule: every day at 3:55am
+    queue: default
