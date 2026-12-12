@@ -70,6 +70,18 @@ Re-run the installer. It pulls the latest code and rebuilds:
 sudo bash /opt/wokku/install.sh
 ```
 
+## Upgrading to the storage volume
+
+The `web` service now mounts a `storage` volume at `/rails/storage`, where the control plane keeps uploaded log blocks. After pulling a release that includes it, run `docker compose up -d` in `/opt/wokku` to recreate the container with the volume. Without it, logs stored there are lost whenever the container is recreated.
+
+## Logs
+
+- **On each host:** `wokkud` keeps app logs in `/var/lib/wokku/logs`. `WOKKUD_LOGS_CAP_BYTES` caps that folder (default 5 GiB, about 5368709120 bytes); the oldest data goes first.
+- **On the control plane:** uploaded log blocks live in `storage/logs` (`/rails/storage/logs` in the container, on the `storage` volume). `WOKKU_LOG_RETENTION_DAYS` sets how long they're kept (default 7).
+- **Drains:** send an app's logs to an external service over HTTPS or syslog+TLS. Each app can have up to 3 drains, and internal or private addresses are refused.
+
+Set the two variables in `/opt/wokku/.env`, then run `docker compose up -d`.
+
 ## Per-team networks
 
 **Per-team networks.** New installs isolate each team on its own network. To switch an upgraded install: run `docker compose exec web bin/rails wokku:networks:reconverge`, set `WOKKU_NETWORK_LEGACY_ATTACH=0` in `.env`, `docker compose up -d`, then run the reconverge again.
