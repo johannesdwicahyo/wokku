@@ -1,0 +1,16 @@
+[Unit]
+Description=wokkud logs — app log collection, storage and drains
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/wokkud logs
+EnvironmentFile=/etc/wokkud/env
+Restart=always
+RestartSec=5
+Nice=10
+MemoryMax=256M
+User=root
+
+[Install]
+WantedBy=multi-user.target

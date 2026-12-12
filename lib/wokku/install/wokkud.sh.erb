@@ -178,6 +178,7 @@ curl -fsSL -o /usr/local/bin/wokkud.new "${CONTROL_URL}/install/wokkud"
 chmod +x /usr/local/bin/wokkud.new
 
 mkdir -p /etc/wokkud /etc/wokku/caddy/certs
+mkdir -p /var/lib/wokku/logs
 chmod 700 /etc/wokku/caddy /etc/wokku/caddy/certs
 umask 077
 printf 'WOKKUD_URL=%s\nWOKKUD_TOKEN=%s\n' "${CONTROL_URL}" "${TOKEN}" > /etc/wokkud/env
@@ -186,6 +187,9 @@ umask 022
 
 cat > /etc/systemd/system/wokkud.service <<'WOKKU_UNIT'
 <%= wokkud_unit -%>
+WOKKU_UNIT
+cat > /etc/systemd/system/wokkud-logs.service <<'WOKKU_UNIT'
+<%= logs_unit -%>
 WOKKU_UNIT
 cat > /etc/systemd/system/wokku-caddy.service <<'WOKKU_UNIT'
 <%= caddy_unit -%>
@@ -198,6 +202,8 @@ systemctl daemon-reload
 systemctl enable --now wokku-caddy || { echo "wokku-caddy failed to start (is port 80/443 in use?)"; journalctl -u wokku-caddy --no-pager | tail -5; exit 1; }
 systemctl enable wokkud >/dev/null 2>&1
 systemctl restart wokkud
+systemctl enable wokkud-logs >/dev/null 2>&1
+systemctl restart wokkud-logs
 
 # Warm the build cache in the background, once: the first nixpacks build on
 # a fresh box downloads nixpkgs + the Node toolchain (~10 min on 1 vCPU). A

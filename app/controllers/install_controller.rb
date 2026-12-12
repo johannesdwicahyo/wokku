@@ -8,6 +8,7 @@ class InstallController < ActionController::API
     body = ERB.new(template, trim_mode: "-").result_with_hash(
       control_url: request.base_url,
       wokkud_unit: read_deploy_file("wokkud.service"),
+      logs_unit: read_deploy_file("wokkud-logs.service"),
       caddy_unit: read_deploy_file("wokku-caddy.service")
     )
     render plain: body, content_type: "text/x-shellscript"

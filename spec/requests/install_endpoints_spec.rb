@@ -11,6 +11,17 @@ RSpec.describe "connect-a-server installer endpoints", type: :request do
     expect(response.body).to include("[Unit]") # systemd units embedded
   end
 
+  it "installs and starts the wokkud-logs unit next to wokkud" do
+    get "/install/wokkud.sh"
+    body = response.body
+    expect(body).to include("/etc/systemd/system/wokkud-logs.service")
+    expect(body).to include("ExecStart=/usr/local/bin/wokkud logs")
+    expect(body).to include("MemoryMax=256M")
+    expect(body).to include("mkdir -p /var/lib/wokku/logs")
+    expect(body).to include("systemctl enable wokkud-logs")
+    expect(body).to include("systemctl restart wokkud-logs")
+  end
+
   # install.sh fetches this over loopback http, but force_ssl/assume_ssl
   # bakes https:// into request.base_url — the same-box install must be
   # able to override it (fresh installs broke 2026-08-08 → 11-16).
