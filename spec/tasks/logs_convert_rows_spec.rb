@@ -57,4 +57,22 @@ RSpec.describe "wokku:logs:convert_rows" do
     expect(LogBlock.count).to eq(0)
     expect(out).to include("3 rows -> 2 blocks")
   end
+
+  it "accepts several comma-separated ids and warns on unknown ones" do
+    other = create(:app_record)
+    Log.create!(server: other.server, app_record: other, container: "c", ts: Time.utc(2026, 12, 1, 11), line: "z")
+    task.reenable
+    expect { capture_stdout { task.invoke(app.id.to_s, other.id.to_s, SecureRandom.uuid) } }.to output(/no such app id/).to_stderr
+    expect(other.log_blocks.count).to eq(1)
+    expect(app.log_blocks.count).to eq(2)
+  end
+
+  it "truncates oversized lines to 16384 bytes" do
+    Log.create!(server: app.server, app_record: app, container: "c", ts: Time.utc(2026, 12, 1, 12), line: "é" * 10_000)
+    run
+    m = Logs::Store.search(app, limit: 10).lines.map(&:line).max_by(&:size)
+    expect(m).to end_with(" …[truncated]")
+    expect(m.bytesize).to be <= 16_384 + " …[truncated]".bytesize
+    expect(m).to be_valid_encoding
+  end
 end

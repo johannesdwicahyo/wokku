@@ -6,16 +6,19 @@ namespace :wokku do
     # One-off: convert per-line `logs` rows into gzip NDJSON blocks (one per UTC
     # minute) via Logs::Store.ingest!, so history is continuous at cutover.
     # Idempotent (same bytes => same sha => :duplicate). DRY_RUN=1 writes nothing.
-    desc "Convert Log rows into log blocks: wokku:logs:convert_rows[app_ids] (space/comma separated)"
+    desc "Convert Log rows into log blocks: wokku:logs:convert_rows[app_ids] (ids: comma-separated inside the brackets, or space-separated in quotes)"
     task :convert_rows, [ :app_ids ] => :environment do |_t, args|
       dry = ENV["DRY_RUN"].present?
-      ids = args[:app_ids].to_s.split(/[\s,]+/).reject(&:blank?)
+      # Rake splits bracket args on commas: the rest land in args.extras.
+      ids = [ args[:app_ids], *args.extras ].join(" ").split(/[\s,]+/).reject(&:blank?)
+      (ids - AppRecord.where(id: ids).pluck(:id).map(&:to_s)).each { |i| warn "no such app id: #{i}" }
       apps = AppRecord.where(id: ids.presence || Log.where.not(app_record_id: nil).select(:app_record_id))
       totals = Hash.new(0)
 
       write_block = lambda do |app, minute, rows, procs|
         lines = rows.map do |ts, container, level, line|
           proc = procs.find { |pt| container.to_s.start_with?("wokku-#{app.name}-#{pt}.") } || "web"
+          line = line.to_s.byteslice(0, 16_384).scrub("") + " …[truncated]" if line.to_s.bytesize > 16_384
           { t: ts.utc.strftime("%Y-%m-%dT%H:%M:%S.%9NZ"), p: proc, c: container, s: "stdout", l: level.to_s, m: line }.to_json
         end
         io = StringIO.new

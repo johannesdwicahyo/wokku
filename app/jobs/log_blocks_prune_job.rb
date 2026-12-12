@@ -6,8 +6,14 @@ class LogBlocksPruneJob < ApplicationJob
   def perform
     deleted = 0
     AppRecord.where(id: LogBlock.distinct.select(:app_record_id)).find_each do |app|
-      cutoff = Wokku.config.log_retention_days_for(app).days.ago
-      deleted += Logs::Store.prune_app!(app, cutoff)
+      days = Wokku.config.log_retention_days_for(app)
+      unless days.is_a?(Integer) && days.positive?
+        Rails.logger.warn "LogBlocksPruneJob: skipping #{app.id}, invalid retention #{days.inspect}"
+        next
+      end
+      deleted += Logs::Store.prune_app!(app, days.days.ago)
+    rescue StandardError => e
+      Rails.logger.warn "LogBlocksPruneJob: #{app.id} failed: #{e.class}: #{e.message}"
     end
     Logs::Store.sweep!
     Rails.logger.info "LogBlocksPruneJob: deleted #{deleted} blocks"

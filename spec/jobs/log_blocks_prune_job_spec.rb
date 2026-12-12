@@ -48,4 +48,32 @@ RSpec.describe LogBlocksPruneJob do
     expect(outside.join("keep")).to exist
     FileUtils.rm_rf(outside)
   end
+
+  [ nil, 0, -1, "7" ].each do |bad|
+    it "skips an app with invalid retention #{bad.inspect} and keeps its blocks" do
+      old = block(app, 2.days.ago, "old")
+      allow(Wokku.config).to receive(:log_retention_days_for).and_return(bad)
+      expect { described_class.perform_now }.not_to raise_error
+      expect(LogBlock.exists?(old.id)).to be true
+    end
+  end
+
+  it "continues past an app whose retention lookup raises" do
+    bad_app = create(:app_record)
+    block(bad_app, 2.days.ago, "bad")
+    good = block(app, 2.days.ago, "good")
+    allow(Wokku.config).to receive(:log_retention_days_for) { |a| a == bad_app ? raise("boom") : 1 }
+    described_class.perform_now
+    expect(LogBlock.exists?(good.id)).to be false
+    expect(LogBlock.where(app_record_id: bad_app.id)).to exist
+  end
+
+  it "never deletes files outside the store root" do
+    outside = Pathname.new(Dir.mktmpdir).join("victim")
+    File.write(outside, "x")
+    create(:log_block, app_record: app, ended_at: 2.days.ago, started_at: 3.days.ago, path: outside.to_s)
+    described_class.perform_now
+    expect(outside).to exist
+    FileUtils.rm_rf(outside.dirname)
+  end
 end

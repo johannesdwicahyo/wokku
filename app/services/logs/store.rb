@@ -128,7 +128,14 @@ module Logs
     def self.prune_app!(app, cutoff)
       deleted = 0
       app.log_blocks.where("ended_at < ?", cutoff).in_batches(of: 500) do |batch|
-        batch.pluck(:path).each { |rel| File.delete(root.join(rel)) rescue nil } # ponytail: ENOENT/odd paths ignored
+        batch.pluck(:path).each do |rel|
+          full = File.expand_path(rel, root.to_s)
+          unless full.start_with?(File.expand_path(root.to_s) + File::SEPARATOR)
+            Rails.logger.warn "Logs::Store.prune_app!: skipping path outside store root: #{rel.inspect}"
+            next
+          end
+          File.delete(full) rescue nil # a missing file is fine
+        end
         deleted += batch.delete_all
       end
       deleted
