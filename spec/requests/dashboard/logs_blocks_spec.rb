@@ -34,4 +34,18 @@ RSpec.describe "Dashboard logs from blocks", type: :request do
     get dashboard_app_logs_path(app_rec, deferred: 1)
     expect(response.body).to include("from table")
   end
+
+  it "glance returns the last N lines when the newest is fresh, flag on" do
+    app_rec.server.update_columns(wokkud_logs_enabled: true)
+    rel = "#{app_rec.id}/g.ndjson.gz"
+    FileUtils.mkdir_p(root.join(rel).dirname)
+    Zlib::GzipWriter.open(root.join(rel).to_s) do |gz|
+      [ 10.minutes.ago, 5.minutes.ago, 10.seconds.ago ].each_with_index do |t, i|
+        gz.write(JSON.generate(t: t.utc.iso8601(9), p: "web", c: "c", s: "stdout", l: "", m: "g#{i}") + "\n")
+      end
+    end
+    create(:log_block, app_record: app_rec, started_at: 11.minutes.ago, ended_at: 5.seconds.ago, path: rel)
+    get dashboard_app_logs_path(app_rec), params: { glance: true, lines: 5 }
+    expect(response.body).to include("g0", "g1", "g2")
+  end
 end

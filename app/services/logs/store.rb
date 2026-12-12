@@ -55,15 +55,15 @@ module Logs
           last_ended = block.ended_at + 0.001
           break
         end
-        scanned += read_block(block) do |key, row|
+        scanned += read_block(block) do |key, row, ts|
           next if bound && (key <=> bound) >= 0
-          line = build_line(row)
-          next if from && line.ts < from
-          next if to && line.ts > to
-          next if level && line.level != level
+          next if from && ts < from
+          next if to && ts > to
           next if process && row["p"] != process
-          next if needle && !line.line.downcase.include?(needle)
-          found << [ key, line ]
+          next if needle && !row["m"].to_s.downcase.include?(needle)
+          lvl = row["l"].presence || ::Log.detect_level(row["m"].to_s)
+          next if level && lvl != level
+          found << [ key, build_line(row, ts, lvl) ]
         end
         found = found.sort_by { |k, _| k }.reverse.first(limit)
       end
@@ -89,7 +89,7 @@ module Logs
           row = JSON.parse(raw) rescue next
           next unless row.is_a?(Hash) && row["t"] && row["m"]
           t = Time.iso8601(row["t"]) rescue next
-          yield [ t.to_i * 1_000_000_000 + t.nsec, block.id.to_s, idx ], row
+          yield [ t.to_i * 1_000_000_000 + t.nsec, block.id.to_s, idx ], row, t
         end
       end
       bytes
@@ -98,9 +98,10 @@ module Logs
     end
     private_class_method :read_block
 
-    def self.build_line(row)
-      Line.new(ts: Time.iso8601(row["t"]), container: row["c"], process: row["p"], stream: row["s"],
-               level: row["l"].presence, line: row["m"].to_s)
+    # Level falls back to Log.detect_level so flag-on matches the flag-off contract.
+    def self.build_line(row, ts, level)
+      Line.new(ts: ts, container: row["c"], process: row["p"], stream: row["s"],
+               level: level, line: row["m"].to_s)
     end
     private_class_method :build_line
 

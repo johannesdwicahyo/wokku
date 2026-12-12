@@ -100,8 +100,10 @@ module Dashboard
     # otherwise live LogReader, cached 15s (at most 4 SSH calls/min per app) so polling can't hammer the host.
     def recent_log_lines(app, limit:, process: nil)
       if block_store?
-        fresh = ::Logs::Store.search(app, from: FRESH_WINDOW.ago, process: process, limit: limit).lines
-        return fresh.reverse.map { |l| l.line.gsub(ANSI, "") } if fresh.any?
+        if ::Logs::Store.search(app, from: FRESH_WINDOW.ago, process: process, limit: 1).lines.any?
+          recent = ::Logs::Store.search(app, process: process, limit: limit).lines
+          return recent.reverse.map { |l| l.line.gsub(ANSI, "") }
+        end
       else
         scope = Log.for_app(app)
         scope = process_scope(scope, app, process) if process

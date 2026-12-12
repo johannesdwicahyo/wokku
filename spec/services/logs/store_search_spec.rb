@@ -91,4 +91,11 @@ RSpec.describe Logs::Store, ".search" do
     expect(described_class.search(app_rec).truncated).to be(true)
     expect(seen).to eq(%w[c2 c1 b2 Hello\ World a2 a1])
   end
+
+  it "falls back to Log.detect_level for lines without a level" do
+    write_block(3, [ row(3, 1, "plain text", l: ""), row(3, 2, "DEBUG details", l: "") ])
+    expect(described_class.search(app_rec, level: "info").lines.map(&:line)).to include("plain text")
+    expect(described_class.search(app_rec, level: "debug").lines.map(&:line)).to eq([ "DEBUG details" ])
+    expect(described_class.search(app_rec).lines.first(2).map(&:level)).to eq(%w[debug info])
+  end
 end
