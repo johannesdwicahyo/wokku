@@ -137,8 +137,10 @@ func UploadPending(root string, up BlockUploader, max int) (int, error) {
 		status, err := up.UploadLogBlock(meta, f)
 		f.Close()
 		if err != nil {
-			// 4xx other than 408/429 is a permanent rejection; anything else is retryable.
-			if status >= 400 && status < 500 && status != 408 && status != 429 {
+			// Only a malformed/oversized/invalid block is a permanent rejection;
+			// everything else (401/403/404 token rotation, blocklist, missing
+			// route, 408/429, 5xx, network) is retryable: keep the block queued.
+			if status == 400 || status == 413 || status == 422 {
 				quarantine(b, fmt.Sprintf("rejected (%d): %v", status, err))
 				continue
 			}

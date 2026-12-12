@@ -214,8 +214,16 @@ func TestUploadSkipsPermanentReject(t *testing.T) {
 	if err != nil || n != 1 || !exists(first+".bad") || !exists(second+".ok") {
 		t.Fatalf("n=%d err=%v", n, err)
 	}
+	for _, st := range []int{400, 413} {
+		root := t.TempDir()
+		blk := mkBlock(t, root, "a", testNow.Add(-3*time.Hour), 10, false)
+		if _, err := UploadPending(root, &statusUp{status: st}, 10); err != nil || !exists(blk+".bad") {
+			t.Fatalf("status %d not quarantined: err=%v", st, err)
+		}
+	}
 
-	for _, st := range []int{503, 429, 408, 0} {
+	// Auth/route/blocklist failures (401/403/404) are transient from the host's view.
+	for _, st := range []int{503, 429, 408, 0, 401, 403, 404, 409} {
 		root := t.TempDir()
 		blk := mkBlock(t, root, "a", testNow.Add(-3*time.Hour), 10, false)
 		n, err := UploadPending(root, &statusUp{status: st}, 10)

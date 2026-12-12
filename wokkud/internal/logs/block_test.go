@@ -363,3 +363,32 @@ func TestWriterStartEndAreMinMax(t *testing.T) {
 		t.Fatalf("name %s want %s", m.Path, want)
 	}
 }
+
+// A host back after >1 day: the stopped container's old tail and fresh startup
+// lines must not share a block (Rails rejects blocks spanning more than a day).
+func TestWriterSplitsOnTimeGap(t *testing.T) {
+	root := t.TempDir()
+	now := t0
+	w := NewWriter(root, func() time.Time { return now })
+	old := t0.Add(-48 * time.Hour)
+	w.Add("app", ln(old, "", "old tail"))
+	w.Add("app", ln(old.Add(time.Second), "", "old tail 2"))
+	w.Add("app", ln(t0, "", "startup"))                     // >1h after end: new block
+	w.Add("app", ln(t0.Add(-30*time.Minute), "", "replay")) // within 1h: same block
+	now = t0.Add(61 * time.Second)
+	ms, err := w.FlushDue()
+	if err != nil || len(ms) != 2 {
+		t.Fatalf("metas=%v err=%v", ms, err)
+	}
+	for _, m := range ms {
+		if m.End.Sub(m.Start) > time.Hour {
+			t.Fatalf("block spans %v: %+v", m.End.Sub(m.Start), m)
+		}
+	}
+	// Older line far before start also splits.
+	w.Add("app", ln(t0, "", "a"))
+	w.Add("app", ln(t0.Add(-3*time.Hour), "", "b"))
+	if ms, _ := w.CloseAll(); len(ms) != 2 {
+		t.Fatalf("before-start gap not split: %d blocks", len(ms))
+	}
+}

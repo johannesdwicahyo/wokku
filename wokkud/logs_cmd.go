@@ -32,7 +32,7 @@ const (
 	logsRate         = 200
 	logsBurst        = 2000
 	logsDefaultDays  = 7
-	logsUploadMax    = 200
+	logsUploadMax    = 25 // per 10 s tick; ~150/min keeps catch-up inside the logs throttle
 	logsFinalTimeout = 20 * time.Second
 )
 

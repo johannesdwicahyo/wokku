@@ -22,6 +22,9 @@ import (
 const (
 	MaxBlockAge   = 60 * time.Second
 	MaxBlockBytes = 4 << 20 // uncompressed NDJSON
+	// MaxBlockGap: a line this far outside the open block's [start, end] closes
+	// it first, so a block never spans the day the control plane allows.
+	MaxBlockGap = time.Hour
 )
 
 // Mirrors AppRecord name validation (plus a length cap); app comes from untrusted labels.
@@ -58,6 +61,12 @@ func (w *Writer) Add(app string, l Line) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	b := w.open[app]
+	if b != nil && b.lines > 0 && (l.T.Before(b.start.Add(-MaxBlockGap)) || l.T.After(b.end.Add(MaxBlockGap))) {
+		if err := w.closeBlock(app, b); err != nil {
+			return err
+		}
+		b = nil
+	}
 	if b == nil {
 		var err error
 		if b, err = w.create(app, l.T); err != nil {
