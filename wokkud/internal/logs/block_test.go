@@ -223,3 +223,59 @@ func TestWriterConcurrentAdd(t *testing.T) {
 		t.Fatalf("lines=%d err=%v", n, err)
 	}
 }
+
+// A crash leaves block-*.tmp with an unfinished gzip stream (no trailer, maybe
+// a half-written line). Salvage turns what's readable into a normal block.
+func TestWriterSalvageTruncatedTmp(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "shop", "2026-12-12")
+	os.MkdirAll(dir, 0o755)
+	tmp := filepath.Join(dir, "block-123.tmp")
+	f, _ := os.Create(tmp)
+	gz := gzip.NewWriter(f)
+	for i, m := range []string{"one", "two"} {
+		b, _ := json.Marshal(ln(t0.Add(time.Duration(i)*time.Second), "", m))
+		gz.Write(append(b, '\n'))
+	}
+	gz.Write([]byte(`{"t":"2026-12-12T10:00:02Z","m":"half`))
+	gz.Flush() // sync flush: data on disk, no gzip trailer
+	f.Close()
+	empty := filepath.Join(dir, "block-456.tmp") // crash before the first write
+	os.WriteFile(empty, nil, 0o644)
+	os.MkdirAll(filepath.Join(root, ".cursors"), 0o755)
+	os.WriteFile(filepath.Join(root, ".cursors", "block-9.tmp"), []byte("x"), 0o644)
+
+	w := NewWriter(root, func() time.Time { return t0 })
+	n, err := w.Salvage()
+	if err != nil || n != 2 {
+		t.Fatalf("Salvage = %d, %v; want 2 lines", n, err)
+	}
+	if got := glob(t, root, "shop/*/*.tmp"); len(got) != 0 {
+		t.Fatalf("tmp files left: %v", got)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".cursors", "block-9.tmp")); err != nil {
+		t.Fatal("dot-dirs must be skipped")
+	}
+	blocks := glob(t, root, "shop/2026-12-12/*.ndjson.gz")
+	if len(blocks) != 1 {
+		t.Fatalf("blocks = %v", blocks)
+	}
+	side, err := os.ReadFile(strings.TrimSuffix(blocks[0], ".ndjson.gz") + ".json")
+	if err != nil {
+		t.Fatal("no sidecar")
+	}
+	var m control.LogBlockMeta
+	json.Unmarshal(side, &m)
+	if m.Lines != 2 || !m.Start.Equal(t0) {
+		t.Fatalf("meta %+v", m)
+	}
+	bf, _ := os.Open(blocks[0])
+	zr, err := gzip.NewReader(bf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(zr)
+	if err != nil || strings.Count(string(raw), "\n") != 2 || !strings.Contains(string(raw), `"m":"two"`) {
+		t.Fatalf("block %q err %v", raw, err)
+	}
+}

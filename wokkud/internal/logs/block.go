@@ -6,9 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -182,4 +185,80 @@ func (w *Writer) drain() []control.LogBlockMeta {
 	out := w.closed
 	w.closed = nil
 	return out
+}
+
+// Salvage recovers block-*.tmp files a crash left under root/<app>/<date>/:
+// the readable lines are re-added as a normal block, then the tmp is deleted.
+// Call it before anything else writes. Unreadable tmps are logged and deleted.
+func (w *Writer) Salvage() (recovered int, err error) {
+	var tmps []string
+	filepath.WalkDir(w.root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if p != w.root && strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, _ := filepath.Rel(w.root, p)
+		if n := d.Name(); strings.HasPrefix(n, "block-") && strings.HasSuffix(n, ".tmp") &&
+			strings.Count(rel, string(filepath.Separator)) == 2 {
+			tmps = append(tmps, p)
+		}
+		return nil
+	})
+	for _, p := range tmps {
+		rel, _ := filepath.Rel(w.root, p)
+		app := strings.Split(rel, string(filepath.Separator))[0]
+		lines, rerr := readTruncated(p)
+		if rerr != nil {
+			log.Printf("logs: salvage %s: unreadable, deleting: %v", p, rerr)
+			os.Remove(p)
+			continue
+		}
+		var aerr error
+		for _, l := range lines {
+			if aerr = w.Add(app, l); aerr != nil {
+				break
+			}
+		}
+		if _, cerr := w.CloseAll(); aerr == nil {
+			aerr = cerr
+		}
+		if aerr != nil {
+			// Keep the tmp: a disk error now shouldn't lose it; the next start retries.
+			if err == nil {
+				err = fmt.Errorf("logs: salvage %s: %w", p, aerr)
+			}
+			continue
+		}
+		os.Remove(p)
+		recovered += len(lines)
+	}
+	return recovered, err
+}
+
+// readTruncated decodes NDJSON lines from a possibly unfinished gzip file,
+// stopping quietly at the first truncation or decode error.
+func readTruncated(p string) ([]Line, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	zr, err := gzip.NewReader(f)
+	if err != nil {
+		return nil, err
+	}
+	var out []Line
+	dec := json.NewDecoder(zr)
+	for {
+		var l Line
+		if dec.Decode(&l) != nil {
+			return out, nil
+		}
+		out = append(out, l)
+	}
 }
