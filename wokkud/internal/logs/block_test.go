@@ -343,3 +343,23 @@ func TestWriterSalvageFailureKeepsTmpOnly(t *testing.T) {
 		t.Fatalf("files = %v; want only the kept tmp", got)
 	}
 }
+
+func TestWriterStartEndAreMinMax(t *testing.T) {
+	root := t.TempDir()
+	w := NewWriter(root, func() time.Time { return t0 })
+	for _, d := range []time.Duration{30 * time.Second, 0, 10 * time.Second} {
+		w.Add("app", ln(t0.Add(d), "", "x"))
+	}
+	ms, err := w.CloseAll()
+	if err != nil || len(ms) != 1 {
+		t.Fatalf("%v %v", ms, err)
+	}
+	m := ms[0]
+	if !m.Start.Equal(t0) || !m.End.Equal(t0.Add(30*time.Second)) {
+		t.Fatalf("%+v", m)
+	}
+	want := fmt.Sprintf("%d-%d.ndjson.gz", t0.UnixMilli(), t0.Add(30*time.Second).UnixMilli())
+	if filepath.Base(m.Path) != want {
+		t.Fatalf("name %s want %s", m.Path, want)
+	}
+}

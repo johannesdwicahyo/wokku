@@ -73,10 +73,13 @@ func (w *Writer) Add(app string, l Line) error {
 	if _, err := b.gz.Write(data); err != nil {
 		return err
 	}
-	if b.lines == 0 {
+	// min/max, not first/last: backlog replay can append older lines.
+	if b.lines == 0 || l.T.Before(b.start) {
 		b.start = l.T
 	}
-	b.end = l.T
+	if b.lines == 0 || l.T.After(b.end) {
+		b.end = l.T
+	}
 	b.lines++
 	b.raw += len(data)
 	if l.L == "error" || l.L == "fatal" {
@@ -120,7 +123,11 @@ func (w *Writer) closeBlock(app string, b *block) error {
 	// The sidecar is written (tmp + rename) first; the data file then appears via
 	// os.Link, which also refuses to overwrite. Name collisions bump the end ms.
 	// An orphan .json (crash between the two steps) is harmless: the uploader keys on .ndjson.gz.
-	dir := filepath.Dir(b.tmp)
+	// Date dir follows the (min) start, which may differ from the dir the tmp was created in.
+	dir := filepath.Join(w.root, app, b.start.UTC().Format("2006-01-02"))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
 	endMs := b.end.UnixMilli()
 	var base string
 	for {
