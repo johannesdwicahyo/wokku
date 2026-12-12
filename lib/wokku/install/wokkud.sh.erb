@@ -181,7 +181,10 @@ mkdir -p /etc/wokkud /etc/wokku/caddy/certs
 mkdir -p /var/lib/wokku/logs
 chmod 700 /etc/wokku/caddy /etc/wokku/caddy/certs
 umask 077
+# Keep an operator's log cap / dir across a re-run; everything else is rewritten.
+KEEP_ENV=$(grep -E '^WOKKUD_LOGS_(CAP_BYTES|DIR)=' /etc/wokkud/env 2>/dev/null || true)
 printf 'WOKKUD_URL=%s\nWOKKUD_TOKEN=%s\n' "${CONTROL_URL}" "${TOKEN}" > /etc/wokkud/env
+if [ -n "${KEEP_ENV}" ]; then printf '%s\n' "${KEEP_ENV}" >> /etc/wokkud/env; fi
 umask 022
 [ -f /etc/wokku/caddy/config.json ] || printf '%s\n' '{"admin":{"listen":"127.0.0.1:2019"}}' > /etc/wokku/caddy/config.json
 

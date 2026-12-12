@@ -22,6 +22,26 @@ RSpec.describe "connect-a-server installer endpoints", type: :request do
     expect(body).to include("systemctl restart wokkud-logs")
   end
 
+  # A re-run rewrites /etc/wokkud/env; an operator's log cap / dir must survive it.
+  it "keeps WOKKUD_LOGS_CAP_BYTES and WOKKUD_LOGS_DIR across a re-install" do
+    get "/install/wokkud.sh"
+    lines = response.body.lines
+    from = lines.index { |l| l.start_with?("umask 077") }
+    to = lines.index { |l| l.start_with?("umask 022") }
+    Dir.mktmpdir do |dir|
+      env = File.join(dir, "env")
+      File.write(env, "WOKKUD_URL=old\nWOKKUD_TOKEN=old\nWOKKUD_LOGS_CAP_BYTES=1073741824\nWOKKUD_LOGS_DIR=/data/logs\nOTHER=x\n")
+      snippet = lines[from..to].join.gsub("/etc/wokkud/env", env)
+      run = -> { system({ "CONTROL_URL" => "https://cp.example.com", "TOKEN" => "t0k" }, "bash", "-c", "set -euo pipefail\n#{snippet}") }
+      expect(run.call).to be(true)
+      expect(File.read(env)).to eq("WOKKUD_URL=https://cp.example.com\nWOKKUD_TOKEN=t0k\nWOKKUD_LOGS_CAP_BYTES=1073741824\nWOKKUD_LOGS_DIR=/data/logs\n")
+
+      File.delete(env) # fresh install: no file yet
+      expect(run.call).to be(true)
+      expect(File.read(env)).to eq("WOKKUD_URL=https://cp.example.com\nWOKKUD_TOKEN=t0k\n")
+    end
+  end
+
   # install.sh fetches this over loopback http, but force_ssl/assume_ssl
   # bakes https:// into request.base_url — the same-box install must be
   # able to override it (fresh installs broke 2026-08-08 → 11-16).
