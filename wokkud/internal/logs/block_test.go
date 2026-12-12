@@ -279,3 +279,67 @@ func TestWriterSalvageTruncatedTmp(t *testing.T) {
 		t.Fatalf("block %q err %v", raw, err)
 	}
 }
+
+// Crash between closeBlock's Link and Remove: the tmp is a hardlink of a
+// finished block and must not become a second copy.
+func TestWriterSalvageSkipsFinalizedTmp(t *testing.T) {
+	root := t.TempDir()
+	w := NewWriter(root, func() time.Time { return t0 })
+	w.Add("shop", ln(t0, "", "a"))
+	ms, _ := w.CloseAll()
+	tmp := filepath.Join(filepath.Dir(ms[0].Path), "block-1.tmp")
+	if err := os.Link(ms[0].Path, tmp); err != nil {
+		t.Fatal(err)
+	}
+	n, err := NewWriter(root, func() time.Time { return t0 }).Salvage()
+	if n != 0 || err != nil {
+		t.Fatalf("Salvage = %d, %v; want 0", n, err)
+	}
+	if b := glob(t, root, "shop/*/*.ndjson.gz"); len(b) != 1 {
+		t.Fatalf("blocks = %v", b)
+	}
+	if _, err := os.Stat(tmp); !os.IsNotExist(err) {
+		t.Fatal("hardlinked tmp not removed")
+	}
+}
+
+// FlushDue sync-flushes still-open blocks, so a crash right after keeps them.
+func TestWriterFlushDueMakesOpenBlockSalvageable(t *testing.T) {
+	root := t.TempDir()
+	w := NewWriter(root, func() time.Time { return t0 })
+	for _, m := range []string{"a", "b", "c"} {
+		w.Add("shop", ln(t0, "", m))
+	}
+	if ms, err := w.FlushDue(); err != nil || len(ms) != 0 {
+		t.Fatalf("FlushDue = %v, %v; block not due yet", ms, err)
+	}
+	// "crash": abandon w, salvage with a fresh writer
+	n, err := NewWriter(root, func() time.Time { return t0 }).Salvage()
+	if n != 3 || err != nil {
+		t.Fatalf("Salvage = %d, %v; want 3", n, err)
+	}
+}
+
+// A tmp whose lines can't be re-added is kept, and nothing partial is left behind.
+func TestWriterSalvageFailureKeepsTmpOnly(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "Bad_App", "2026-12-12") // fails safeApp
+	os.MkdirAll(dir, 0o755)
+	tmp := filepath.Join(dir, "block-1.tmp")
+	f, _ := os.Create(tmp)
+	gz := gzip.NewWriter(f)
+	b, _ := json.Marshal(ln(t0, "", "a"))
+	gz.Write(append(b, '\n'))
+	gz.Close()
+	f.Close()
+	n, err := NewWriter(root, func() time.Time { return t0 }).Salvage()
+	if n != 0 || err == nil {
+		t.Fatalf("Salvage = %d, %v; want an error", n, err)
+	}
+	if _, err := os.Stat(tmp); err != nil {
+		t.Fatal("tmp must be kept for a retry")
+	}
+	if got := glob(t, root, "*/*/*"); len(got) != 1 {
+		t.Fatalf("files = %v; want only the kept tmp", got)
+	}
+}

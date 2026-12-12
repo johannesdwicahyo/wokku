@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"wokku.cloud/wokkud/internal/control"
@@ -163,6 +164,9 @@ func (w *Writer) FlushDue() ([]control.LogBlockMeta, error) {
 			if err := w.closeBlock(app, b); err != nil && first == nil {
 				first = err
 			}
+		} else if err := b.gz.Flush(); err != nil && first == nil {
+			// Sync flush so a hard crash leaves these lines salvageable on disk.
+			first = err
 		}
 	}
 	return w.drain(), first
@@ -212,6 +216,14 @@ func (w *Writer) Salvage() (recovered int, err error) {
 	for _, p := range tmps {
 		rel, _ := filepath.Rel(w.root, p)
 		app := strings.Split(rel, string(filepath.Separator))[0]
+		// A crash between closeBlock's os.Link and os.Remove leaves the tmp
+		// hardlinked to its finished block: it is already saved, so just drop it.
+		if fi, e := os.Stat(p); e == nil {
+			if st, ok := fi.Sys().(*syscall.Stat_t); ok && uint64(st.Nlink) > 1 {
+				os.Remove(p)
+				continue
+			}
+		}
 		lines, rerr := readTruncated(p)
 		if rerr != nil {
 			log.Printf("logs: salvage %s: unreadable, deleting: %v", p, rerr)
@@ -224,7 +236,9 @@ func (w *Writer) Salvage() (recovered int, err error) {
 				break
 			}
 		}
-		if _, cerr := w.CloseAll(); aerr == nil {
+		if aerr != nil {
+			w.discardAll() // the kept tmp is retried whole next start; a partial copy would duplicate
+		} else if _, cerr := w.CloseAll(); cerr != nil {
 			aerr = cerr
 		}
 		if aerr != nil {
@@ -238,6 +252,23 @@ func (w *Writer) Salvage() (recovered int, err error) {
 		recovered += len(lines)
 	}
 	return recovered, err
+}
+
+// discardAll throws away every open block and every block closed since the
+// last drain, files included. Salvage only: nothing else has written yet.
+func (w *Writer) discardAll() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for app, b := range w.open {
+		b.gz.Close()
+		b.f.Close()
+		os.Remove(b.tmp)
+		delete(w.open, app)
+	}
+	for _, m := range w.drain() {
+		os.Remove(m.Path)
+		os.Remove(strings.TrimSuffix(m.Path, ".ndjson.gz") + ".json")
+	}
 }
 
 // readTruncated decodes NDJSON lines from a possibly unfinished gzip file,
