@@ -24,7 +24,7 @@ module Dashboard
       @until = parse_time(params[:until]) || Time.current
 
       # Cheap DB check so the source-toggle UI can highlight the right tab.
-      @has_persisted = Log.for_app(@app).exists?
+      @has_persisted = block_store? ? @app.log_blocks.exists? : Log.for_app(@app).exists?
     end
 
     private
@@ -39,18 +39,26 @@ module Dashboard
       @since = parse_time(params[:since]) || 24.hours.ago
       @until = parse_time(params[:until]) || Time.current
 
-      @persisted_logs = Log.for_app(@app)
-                           .since(@since).until_(@until)
-                           .at_level(@level_filter)
-                           .matching(@search_query)
-                           .recent
-                           .limit(500)
+      if block_store?
+        @persisted_logs = ::Logs::Store.search(@app, from: @since, to: @until, level: @level_filter,
+                                                     q: @search_query, limit: 500).lines
+        @has_persisted = @persisted_logs.any?
+      else
+        @persisted_logs = Log.for_app(@app)
+                             .since(@since).until_(@until)
+                             .at_level(@level_filter)
+                             .matching(@search_query)
+                             .recent
+                             .limit(500)
 
-      @has_persisted = @persisted_logs.exists?
+        @has_persisted = @persisted_logs.exists?
+      end
       @logs = fetch_recent_logs if !@has_persisted || params[:source] == "live"
 
       render partial: "dashboard/logs/frame", layout: false
     end
+
+    def block_store? = @app.server&.wokkud_logs_enabled?
 
     def parse_time(raw)
       return nil if raw.blank?
@@ -91,7 +99,22 @@ module Dashboard
     # Persisted rows only while the newest matching one is fresh (no SSH);
     # otherwise live LogReader, cached 15s (at most 4 SSH calls/min per app) so polling can't hammer the host.
     def recent_log_lines(app, limit:, process: nil)
-      scope = Log.for_app(app)
+      if block_store?
+        fresh = ::Logs::Store.search(app, from: FRESH_WINDOW.ago, process: process, limit: limit).lines
+        return fresh.reverse.map { |l| l.line.gsub(ANSI, "") } if fresh.any?
+      else
+        scope = Log.for_app(app)
+        scope = process_scope(scope, app, process) if process
+        newest = scope.maximum(:ts)
+        return scope.recent.limit(limit).pluck(:line).reverse.map { |l| l.to_s.gsub(ANSI, "") } if newest && newest >= FRESH_WINDOW.ago
+      end
+      glance_live(app, process, limit)
+    rescue => e
+      Rails.logger.warn "Failed to fetch glance logs for #{app.name}: #{e.message}"
+      []
+    end
+
+    def process_scope(scope, app, process)
       if process
         # Container naming: wokku-<app>-<proc>.<slot>.<task> (wokkud/internal/lifecycle/converge.go
         # ServiceName; Hosts::ContainerNames), Dokku-era <app>.<proc>.<n>.
@@ -99,17 +122,15 @@ module Dashboard
         scope = scope.where("container LIKE ? OR container LIKE ?",
                             like.("wokku-#{app.name}-#{process}"), like.("#{app.name}.#{process}"))
       end
-      newest = scope.maximum(:ts)
-      return scope.recent.limit(limit).pluck(:line).reverse.map { |l| l.to_s.gsub(ANSI, "") } if newest && newest >= FRESH_WINDOW.ago
+      scope
+    end
 
+    def glance_live(app, process, limit)
       raw = Rails.cache.fetch([ "glance", app.id, process, limit ], expires_in: 15.seconds) do
         scrub_encoding(process ? ::Apps::LogReader.recent(app, lines: limit, process: process) : ::Apps::LogReader.recent(app, lines: limit))
       end
       return [] if raw.blank?
       raw.gsub(ANSI, "").split("\n").last(limit)
-    rescue => e
-      Rails.logger.warn "Failed to fetch glance logs for #{app.name}: #{e.message}"
-      []
     end
   end
 end

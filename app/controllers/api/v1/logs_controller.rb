@@ -34,14 +34,19 @@ module Api
         until_time = parse_time!(params[:until]) || Time.current
         lines = (params[:lines] || 100).to_i.clamp(1, 1000)
 
-        logs = Log.for_app(app_record)
-                  .since(since)
-                  .until_(until_time)
-                  .at_level(params[:level])
-                  .matching(params[:q])
-                  .recent
-                  .limit(lines)
-                  .to_a
+        logs = if app_record.server&.wokkud_logs_enabled?
+          ::Logs::Store.search(app_record, from: since, to: until_time, level: params[:level],
+                                           q: params[:q], limit: lines).lines
+        else
+          Log.for_app(app_record)
+             .since(since)
+             .until_(until_time)
+             .at_level(params[:level])
+             .matching(params[:q])
+             .recent
+             .limit(lines)
+             .to_a
+        end
 
         # Only fall back to SSH if durable is empty AND the request is completely
         # unfiltered. A filtered query like ?level=error with no matches is a
