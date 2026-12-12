@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/events"
 	"github.com/docker/docker/api/types/filters"
@@ -38,6 +39,8 @@ const (
 	cursorEvery    = time.Second
 	warnEvery      = time.Minute
 	eventsBackoff  = 5 * time.Second
+	retryMin       = time.Second // failed follows retry with backoff doubling to retryMax
+	retryMax       = 30 * time.Second
 	labelWokkuApp  = "wokku.app"
 	labelWokkuProc = "wokku.process"
 	labelWokkuRun  = "wokku.run"
@@ -53,23 +56,24 @@ type Collector struct {
 	cursorDir string
 	now       func() time.Time
 	backoff   time.Duration
+	retryMin  time.Duration
 	started   time.Time // Run start; containers without a cursor are read from max(StartedAt, started)
 
 	mu        sync.Mutex
-	following map[string]*follow // container id -> active follower
-	apps      map[string]bool    // apps seen, for DropMarkers
+	following map[string]*follower // container id -> active follower
+	apps      map[string]bool      // apps seen, for DropMarkers
 	warned    map[string]time.Time
 	wg        sync.WaitGroup
 }
 
-type follow struct {
+type follower struct {
 	restart   bool // a start event arrived while still draining: follow again on exit
 	destroyed bool // destroy event arrived: drop the cursor on exit
 }
 
 func NewCollector(api DockerAPI, w *Writer, lim *Limiter, sink Sink, cursorDir string) *Collector {
 	return &Collector{api: api, w: w, lim: lim, sink: sink, cursorDir: cursorDir, now: time.Now,
-		backoff: eventsBackoff, following: map[string]*follow{}, apps: map[string]bool{}, warned: map[string]time.Time{}}
+		backoff: eventsBackoff, retryMin: retryMin, following: map[string]*follower{}, apps: map[string]bool{}, warned: map[string]time.Time{}}
 }
 
 // Run follows running containers and reacts to container events until ctx is
@@ -83,19 +87,26 @@ func (c *Collector) Run(ctx context.Context) error {
 	f := filters.NewArgs()
 	f.Add("type", "container")
 	f.Add("label", labelWokkuApp)
-	for _, e := range []string{"start", "die", "destroy"} {
+	for _, e := range []string{"start", "destroy"} {
 		f.Add("event", e)
 	}
 	for ctx.Err() == nil {
 		// Subscribe before listing so a start between the two isn't missed.
 		evCtx, cancel := context.WithCancel(ctx)
 		msgs, errs := c.api.Events(evCtx, events.ListOptions{Filters: f})
-		if list, err := c.api.ContainerList(ctx, container.ListOptions{}); err != nil {
+		if list, err := c.api.ContainerList(ctx, container.ListOptions{All: true}); err != nil {
 			c.warn("list", "logs: container list: %v", err)
 		} else {
+			live := map[string]bool{}
 			for _, s := range list {
-				c.start(ctx, s.ID)
+				live[s.ID] = true
+				if s.State == container.StateRunning {
+					c.start(ctx, s.ID, true)
+				} else if _, err := os.Stat(filepath.Join(c.cursorDir, s.ID)); err == nil {
+					c.start(ctx, s.ID, false) // stopped while we were down: drain its tail once
+				}
 			}
+			c.sweep(live)
 		}
 		err := c.consume(ctx, msgs, errs)
 		cancel()
@@ -127,7 +138,7 @@ func (c *Collector) consume(ctx context.Context, msgs <-chan events.Message, err
 			}
 			switch m.Action {
 			case events.ActionStart:
-				c.start(ctx, m.Actor.ID)
+				c.start(ctx, m.Actor.ID, true)
 			case events.ActionDestroy:
 				c.destroyed(m.Actor.ID)
 			}
@@ -135,8 +146,26 @@ func (c *Collector) consume(ctx context.Context, msgs <-chan events.Message, err
 	}
 }
 
-// start follows id unless already followed; a running follower is told to re-follow when it ends.
-func (c *Collector) start(ctx context.Context, id string) {
+// sweep removes cursor files (and stray .tmp) of containers Docker no longer has,
+// i.e. whose destroy event was missed while the unit was down.
+func (c *Collector) sweep(live map[string]bool) {
+	entries, err := os.ReadDir(c.cursorDir)
+	if err != nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, e := range entries {
+		id := strings.TrimSuffix(e.Name(), ".tmp")
+		if !live[id] && c.following[id] == nil {
+			os.Remove(filepath.Join(c.cursorDir, e.Name()))
+		}
+	}
+}
+
+// start reads id's logs (following them, or a one-shot drain when follow is
+// false) unless already doing so; a running reader is told to re-follow when it ends.
+func (c *Collector) start(ctx context.Context, id string, follow bool) {
 	if strings.ContainsAny(id, `/\`) || id == "" || id[0] == '.' {
 		return // ids name cursor files
 	}
@@ -146,9 +175,9 @@ func (c *Collector) start(ctx context.Context, id string) {
 		f.restart = true
 		return
 	}
-	c.following[id] = &follow{}
+	c.following[id] = &follower{}
 	c.wg.Add(1)
-	go c.run(ctx, id)
+	go c.run(ctx, id, follow)
 }
 
 func (c *Collector) destroyed(id string) {
@@ -161,40 +190,58 @@ func (c *Collector) destroyed(id string) {
 	os.Remove(filepath.Join(c.cursorDir, id))
 }
 
-func (c *Collector) run(ctx context.Context, id string) {
+func (c *Collector) run(ctx context.Context, id string, follow bool) {
 	defer c.wg.Done()
+	wait := c.retryMin
 	for {
-		c.followOnce(ctx, id)
+		retry := c.readOnce(ctx, id, follow)
 		c.mu.Lock()
 		f := c.following[id]
 		if f.destroyed {
 			os.Remove(filepath.Join(c.cursorDir, id))
 		}
-		if !f.restart || f.destroyed || ctx.Err() != nil {
+		if f.destroyed || ctx.Err() != nil || (!retry && !f.restart) {
 			delete(c.following, id)
 			c.mu.Unlock()
 			return
 		}
+		restart := f.restart
 		f.restart = false
 		c.mu.Unlock()
+		if restart {
+			follow, wait = true, c.retryMin
+			continue
+		}
+		// Transient failure: try again until the container is gone (NotFound).
+		// A container that stopped meanwhile is simply read to EOF on the next try.
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+		}
+		wait = min(wait*2, retryMax)
 	}
 }
 
-// followOnce streams id's logs until EOF (container stopped) or ctx is done.
-func (c *Collector) followOnce(ctx context.Context, id string) {
+// readOnce reads id's logs until EOF (container stopped; immediately when
+// follow is false) or ctx is done. It reports whether a transient failure
+// cut the read short and it should be retried.
+func (c *Collector) readOnce(ctx context.Context, id string, follow bool) (retry bool) {
 	insp, err := c.api.ContainerInspect(ctx, id)
 	if err != nil || insp.ContainerJSONBase == nil || insp.Config == nil {
+		if errdefs.IsNotFound(err) {
+			return false
+		}
 		c.warn("inspect:"+id, "logs: inspect %.12s: %v", id, err)
-		return
+		return true
 	}
 	labels := insp.Config.Labels
 	app := labels[labelWokkuApp]
 	if app == "" {
-		return // not an app container (datastore, infra)
+		return false // not an app container (datastore, infra)
 	}
 	if !safeApp.MatchString(app) {
 		c.warn("label:"+id, "logs: skipping container %.12s: unsafe wokku.app label %q", id, app)
-		return
+		return false
 	}
 	proc := labels[labelWokkuProc]
 	if proc == "" && labels[labelWokkuRun] == "true" {
@@ -218,12 +265,12 @@ func (c *Collector) followOnce(ctx context.Context, id string) {
 		}
 		since = cur.floor
 	}
-	opts := container.LogsOptions{ShowStdout: true, ShowStderr: true, Follow: true, Timestamps: true,
+	opts := container.LogsOptions{ShowStdout: true, ShowStderr: true, Follow: follow, Timestamps: true,
 		Since: strconv.FormatInt(since.Unix(), 10)} // second granularity; finer lines filtered in handle
 	rc, err := c.api.ContainerLogs(ctx, id, opts)
 	if err != nil {
 		c.warn("logs:"+id, "logs: follow %.12s: %v", id, err)
-		return
+		return !errdefs.IsNotFound(err)
 	}
 	stop := context.AfterFunc(ctx, func() { rc.Close() })
 	defer stop()
@@ -232,8 +279,8 @@ func (c *Collector) followOnce(ctx context.Context, id string) {
 
 	src := source{c: c, app: app, proc: proc, name: strings.TrimPrefix(insp.Name, "/"), cur: cur}
 	if insp.Config.Tty {
-		src.read(rc, "stdout")
-		return
+		err = src.read(rc, "stdout")
+		return err != io.EOF
 	}
 	outR, outW := io.Pipe()
 	errR, errW := io.Pipe()
@@ -245,6 +292,7 @@ func (c *Collector) followOnce(ctx context.Context, id string) {
 	outW.CloseWithError(err)
 	errW.CloseWithError(err)
 	wg.Wait()
+	return err != nil
 }
 
 // cursor is the resume point for one container: from is what was on disk at
@@ -306,7 +354,8 @@ type source struct {
 }
 
 // read splits r into lines without ever buffering more than maxReadLine of one line.
-func (s source) read(r io.Reader, stream string) {
+// It returns the error that ended the read (io.EOF when clean).
+func (s source) read(r io.Reader, stream string) error {
 	br := bufio.NewReaderSize(r, maxReadLine)
 	for {
 		b, err := br.ReadSlice('\n')
@@ -316,7 +365,7 @@ func (s source) read(r io.Reader, stream string) {
 				_, err = br.ReadSlice('\n')
 			}
 			if err != nil {
-				return
+				return err
 			}
 			continue
 		}
@@ -324,7 +373,7 @@ func (s source) read(r io.Reader, stream string) {
 			s.handle(string(b), stream)
 		}
 		if err != nil {
-			return
+			return err
 		}
 	}
 }

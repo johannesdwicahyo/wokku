@@ -5,7 +5,10 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,16 +17,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/events"
 	"github.com/docker/docker/pkg/stdcopy"
 )
 
 type fakeCtr struct {
-	labels map[string]string
-	tty    bool
-	start  time.Time // State.StartedAt; zero = long before t0
-	logs   []byte    // raw stream returned by ContainerLogs (then EOF)
+	labels  map[string]string
+	tty     bool
+	start   time.Time // State.StartedAt; zero = long before t0
+	stopped bool
+	fail    int    // ContainerLogs calls that error before succeeding
+	logs    []byte // raw stream returned by ContainerLogs (then EOF)
 }
 
 type fakeDocker struct {
@@ -31,6 +37,7 @@ type fakeDocker struct {
 	ctrs   map[string]*fakeCtr
 	listed []string // ids returned by ContainerList
 	since  map[string]string
+	follow map[string]bool
 	logged map[string]int // ContainerLogs calls per id
 	evs    chan events.Message
 	errs   chan error
@@ -38,7 +45,7 @@ type fakeDocker struct {
 }
 
 func newFake() *fakeDocker {
-	return &fakeDocker{ctrs: map[string]*fakeCtr{}, since: map[string]string{}, logged: map[string]int{}, evs: make(chan events.Message)}
+	return &fakeDocker{ctrs: map[string]*fakeCtr{}, since: map[string]string{}, follow: map[string]bool{}, logged: map[string]int{}, evs: make(chan events.Message)}
 }
 
 func (f *fakeDocker) ContainerList(ctx context.Context, _ container.ListOptions) ([]container.Summary, error) {
@@ -47,7 +54,11 @@ func (f *fakeDocker) ContainerList(ctx context.Context, _ container.ListOptions)
 	f.lists++
 	var out []container.Summary
 	for _, id := range f.listed {
-		out = append(out, container.Summary{ID: id})
+		st := container.StateRunning
+		if f.ctrs[id].stopped {
+			st = container.StateExited
+		}
+		out = append(out, container.Summary{ID: id, State: st})
 	}
 	return out, nil
 }
@@ -56,6 +67,9 @@ func (f *fakeDocker) ContainerInspect(ctx context.Context, id string) (container
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c := f.ctrs[id]
+	if c == nil {
+		return container.InspectResponse{}, fmt.Errorf("no such container: %w", errdefs.ErrNotFound)
+	}
 	return container.InspectResponse{
 		ContainerJSONBase: &container.ContainerJSONBase{ID: id, Name: "/" + id + "-name",
 			State: &container.State{StartedAt: c.start.Format(time.RFC3339Nano)}},
@@ -67,7 +81,12 @@ func (f *fakeDocker) ContainerLogs(ctx context.Context, id string, o container.L
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.since[id] = o.Since
+	f.follow[id] = o.Follow
 	f.logged[id]++
+	if c := f.ctrs[id]; c.fail > 0 {
+		c.fail--
+		return nil, errors.New("daemon hiccup")
+	}
 	return io.NopCloser(bytes.NewReader(f.ctrs[id].logs)), nil
 }
 
@@ -134,6 +153,9 @@ func newHarness(t *testing.T, root string, burst int) *harness {
 	h.lim = NewLimiter(0, burst, func() time.Time { return t0 })
 	h.c = NewCollector(h.d, h.w, h.lim, h.sink, h.cursors)
 	h.c.now = func() time.Time { return t0 } // collector starts at t0; test lines are at/after it
+	h.c.retryMin = time.Millisecond
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	return h
 }
 
@@ -365,5 +387,53 @@ func TestCollectorNoCursorNewContainerFromStart(t *testing.T) {
 	}
 	if want := strconv.FormatInt(st.Unix(), 10); h.d.since["n1"] != want {
 		t.Fatalf("since %q want %q", h.d.since["n1"], want)
+	}
+}
+
+func TestCollectorRetriesAfterTransientLogsError(t *testing.T) {
+	h := newHarness(t, t.TempDir(), 100)
+	h.d.ctrs["c1"] = &fakeCtr{labels: shopWeb, tty: true, fail: 2, logs: raw(ts(t0) + " later")}
+	h.d.listed = []string{"c1"}
+	h.run(t, func() bool { return h.sink.n() == 1 })
+	if h.d.calls("c1") != 3 {
+		t.Fatalf("calls %d", h.d.calls("c1"))
+	}
+}
+
+func TestCollectorDrainsStoppedWithCursor(t *testing.T) {
+	h := newHarness(t, t.TempDir(), 100)
+	os.MkdirAll(h.cursors, 0o755)
+	os.WriteFile(filepath.Join(h.cursors, "s1"), []byte(ts(t0.Add(-time.Hour))), 0o644)
+	h.d.ctrs["s1"] = &fakeCtr{labels: shopWeb, tty: true, stopped: true,
+		logs: raw(ts(t0.Add(-2*time.Hour))+" shipped", ts(t0.Add(-time.Minute))+" tail")}
+	h.d.ctrs["s2"] = &fakeCtr{labels: shopWeb, tty: true, stopped: true, logs: raw(ts(t0) + " no cursor")}
+	h.d.listed = []string{"s1", "s2"}
+	h.run(t, func() bool { return h.sink.n() == 1 })
+	ls := h.written(t)
+	if len(ls) != 1 || ls[0].M != "tail" {
+		t.Fatalf("%+v", ls)
+	}
+	h.d.mu.Lock()
+	defer h.d.mu.Unlock()
+	if h.d.follow["s1"] || h.d.logged["s2"] != 0 {
+		t.Fatalf("follow=%v s2 calls=%d", h.d.follow["s1"], h.d.logged["s2"])
+	}
+}
+
+func TestCollectorSweepsOrphanCursors(t *testing.T) {
+	h := newHarness(t, t.TempDir(), 100)
+	os.MkdirAll(h.cursors, 0o755)
+	for _, n := range []string{"gone", "gone.tmp", "keep"} {
+		os.WriteFile(filepath.Join(h.cursors, n), []byte(ts(t0)), 0o644)
+	}
+	h.d.ctrs["keep"] = &fakeCtr{labels: shopWeb, tty: true, stopped: true}
+	h.d.listed = []string{"keep"}
+	h.run(t, func() bool {
+		_, e1 := os.Stat(filepath.Join(h.cursors, "gone"))
+		_, e2 := os.Stat(filepath.Join(h.cursors, "gone.tmp"))
+		return os.IsNotExist(e1) && os.IsNotExist(e2)
+	})
+	if _, err := os.Stat(filepath.Join(h.cursors, "keep")); err != nil {
+		t.Fatal("live container's cursor swept")
 	}
 }
