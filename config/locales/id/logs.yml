@@ -1,0 +1,17 @@
+id:
+  logs:
+    drains:
+      title: "Log drain"
+      subtitle: "Teruskan log aplikasi ini ke endpoint HTTPS atau syslog+TLS milikmu. Gratis, maksimal 3 per aplikasi."
+      empty: "Belum ada log drain."
+      url: "URL tujuan"
+      url_placeholder: "https://logs.example.com/ingest atau syslog+tls://logs.example.com:6514"
+      token: "Token (opsional)"
+      add: "Tambah drain"
+      remove: "Hapus"
+      confirm_remove: "Hapus log drain ini?"
+      last_error: "Error terakhir"
+      last_success: "Terakhir terkirim"
+      never: "Belum ada yang terkirim"
+      added: "Log drain ditambahkan."
+      removed: "Log drain dihapus."

@@ -93,6 +93,7 @@ Rails.application.routes.draw do
       end
       resources :deploys, only: [ :show ], controller: "deploys"
       resource :logs, only: [ :show ], controller: "logs"
+      resources :log_drains, only: [ :create, :destroy ], controller: "log_drains"
       resource :metrics, only: [ :show ], controller: "metrics"
       # Per-app HTTP-request monitor (req-rate, p50/p95, error %) backed
       # by Vector-shipped RequestAggregate buckets. Distinct from the
@@ -316,6 +317,7 @@ Rails.application.routes.draw do
         resource :ps, only: [ :show, :update ], controller: "ps"
         resource :checks, only: [ :show, :update ], controller: "checks"
         resources :logs, only: [ :index ]
+        resources :log_drains, only: [ :index, :create, :destroy ]
         resources :deploys, only: [ :index, :show, :create ] do
           collection do
             post :uploads, to: "deploy_uploads#create"

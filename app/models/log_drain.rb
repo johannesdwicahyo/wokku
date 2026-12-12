@@ -7,6 +7,9 @@ class LogDrain < ApplicationRecord
 
   encrypts :token
 
+  # kind follows the URL scheme unless given explicitly.
+  before_validation { self.kind = url.to_s.start_with?("syslog+tls://") ? "syslog" : "https" if kind.blank? }
+
   validates :kind, inclusion: { in: KINDS }
   validates :url, presence: true
   validate :url_matches_kind
