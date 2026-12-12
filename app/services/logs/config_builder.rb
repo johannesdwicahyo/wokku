@@ -11,8 +11,8 @@ module Logs
     end
 
     def as_json(*)
-      apps = @server.app_records.to_a
-      drains = LogDrain.where(app_record_id: apps.map(&:id), enabled: true).order(:created_at).group_by(&:app_record_id)
+      apps = @server.app_records.order(:name, :id).to_a
+      drains = LogDrain.where(app_record_id: apps.map(&:id), enabled: true).order(:created_at, :id).group_by(&:app_record_id)
       {
         "apps" => apps.to_h do |app|
           [ app.name, {
@@ -25,8 +25,14 @@ module Logs
       }
     end
 
+    # Quoted strong ETag of the JSON body, from one as_json pass.
+    def body_and_etag
+      body = as_json
+      [ body, %("#{Digest::SHA256.hexdigest(body.to_json)}") ]
+    end
+
     def etag
-      Digest::SHA256.hexdigest(as_json.to_json)
+      body_and_etag.last
     end
   end
 end

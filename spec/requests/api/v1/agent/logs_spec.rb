@@ -15,11 +15,11 @@ RSpec.describe "agent logs endpoints" do
   before { stub_const("ENV", ENV.to_h.merge("WOKKU_LOGS_STORE" => store)) }
   after { FileUtils.rm_rf(store) }
 
-  def upload(payload: body, app_name: app_rec.name, sha256: sha, hdrs: headers)
+  def upload(payload: body, app_name: app_rec.name, sha256: sha, hdrs: headers, extra: {})
     post "/api/v1/agent/logs/blocks", params: payload, headers: hdrs.merge(
       "Content-Type" => "application/gzip", "X-Wokku-App" => app_name, "X-Wokku-Start" => start_ms.to_s,
       "X-Wokku-End" => (start_ms + 60_000).to_s, "X-Wokku-Lines" => "1", "X-Wokku-Errors" => "0", "X-Wokku-Sha256" => sha256
-    )
+    ).merge(extra)
   end
 
   describe "blocks" do
@@ -57,6 +57,23 @@ RSpec.describe "agent logs endpoints" do
       expect(Dir[File.join(store, "**/*")].select { |f| File.file?(f) }).to be_empty
     end
 
+    it "422s out-of-range numeric headers" do
+      [ { "X-Wokku-Lines" => "3000000000" }, { "X-Wokku-Errors" => "-1" },
+        { "X-Wokku-End" => (start_ms - 1).to_s }, { "X-Wokku-End" => (start_ms + 90_000_000).to_s },
+        { "X-Wokku-Start" => ((Time.now.to_f + 3 * 86_400) * 1000).to_i.to_s, "X-Wokku-End" => ((Time.now.to_f + 3 * 86_400) * 1000).to_i.to_s } ].each do |extra|
+        upload(extra: extra)
+        expect(response).to have_http_status(:unprocessable_content), extra.inspect
+      end
+      expect(LogBlock.count).to eq(0)
+      expect(Dir[File.join(store, "**/*")].select { |f| File.file?(f) }).to be_empty
+    end
+
+    it "5xxs and leaves no file when the row insert fails" do
+      allow(LogBlock).to receive(:create!).and_raise(ActiveRecord::InvalidForeignKey)
+      expect { upload }.to raise_error(ActiveRecord::InvalidForeignKey)
+      expect(Dir[File.join(store, "**/*")].select { |f| File.file?(f) }).to be_empty
+    end
+
     it "rejects bad headers and missing token" do
       upload(sha256: "zz")
       expect(response).to have_http_status(:unprocessable_content)
@@ -85,10 +102,10 @@ RSpec.describe "agent logs endpoints" do
     it "stores gauges and updates own drains only" do
       mine = create(:log_drain, app_record: app_rec)
       theirs = create(:log_drain, app_record: create(:app_record))
-      server.update_columns(last_seen_at: 1.hour.ago) if server.respond_to?(:last_seen_at)
-      before_seen = server.reload.try(:last_seen_at)
+      server.update_columns(heartbeat_at: 1.hour.ago, heartbeat_status: "ok", vitals: { "docker" => "ok" })
+      before = server.reload.slice(:heartbeat_at, :heartbeat_status, :vitals, :agent_version, :updated_at)
       payload = { drains: [
-        { id: mine.id, last_error: "boom", last_success_at: "2026-12-12T01:02:03Z", dropped: 2 },
+        { id: mine.id, last_error: "boom" + "x" * 2000, last_success_at: "2026-12-12T01:02:03Z", dropped: 2 },
         { id: theirs.id, last_error: "hax", last_success_at: "0001-01-01T00:00:00Z", dropped: 0 }
       ], dropped: {}, disk_bytes: 123, pruned_unuploaded: 4 }
       post "/api/v1/agent/logs/status", params: payload.to_json, headers: headers.merge("Content-Type" => "application/json")
@@ -96,8 +113,9 @@ RSpec.describe "agent logs endpoints" do
       server.reload
       expect(server.logs_status["disk_bytes"]).to eq(123)
       expect(server.logs_status_at).to be_present
-      expect(server.try(:last_seen_at)).to eq(before_seen)
-      expect(mine.reload.last_error).to eq("boom")
+      expect(server.slice(:heartbeat_at, :heartbeat_status, :vitals, :agent_version, :updated_at)).to eq(before)
+      expect(mine.reload.last_error.size).to eq(1000)
+      expect(server.logs_status["drains"].first["last_error"].size).to eq(1000)
       expect(mine.last_success_at).to eq(Time.utc(2026, 12, 12, 1, 2, 3))
       expect(theirs.reload.last_error).to be_nil
 

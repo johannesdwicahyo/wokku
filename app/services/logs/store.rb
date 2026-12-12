@@ -48,6 +48,10 @@ module Logs
         rescue ActiveRecord::RecordNotUnique
           # Lost a race; the winner wrote identical bytes to the same path, so keep the file.
           return [ :duplicate, LogBlock.find_by(server_id: server.id, app_record_id: app.id, started_at: started_at, sha256: sha256) ]
+        rescue StandardError
+          # Never leave a final file without a row; the request 5xx's and the host retries.
+          FileUtils.rm_f(final)
+          raise
         end
         [ :created, block ]
       ensure

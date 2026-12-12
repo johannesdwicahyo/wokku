@@ -3,9 +3,7 @@ module Api
     module Agent
       class LogConfigsController < BaseController
         def show
-          builder = ::Logs::ConfigBuilder.new(@server)
-          body = builder.as_json
-          etag = %("#{Digest::SHA256.hexdigest(body.to_json)}")
+          body, etag = ::Logs::ConfigBuilder.new(@server).body_and_etag
           response.set_header("ETag", etag)
           return head :not_modified if request.headers["If-None-Match"] == etag
 

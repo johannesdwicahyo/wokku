@@ -17,4 +17,16 @@ RSpec.describe Logs::ConfigBuilder do
     expect(json["apps"].keys).to eq([ app.name ])
     expect(described_class.new(server).etag).to eq(described_class.new(server).etag)
   end
+
+  it "orders apps by name so the etag survives heap reordering" do
+    z = create(:app_record, server: server, name: "zz-app")
+    a = create(:app_record, server: server, name: "aa-app")
+    before = described_class.new(server).etag
+    z.update_columns(updated_at: Time.current) # moves the heap tuple
+    keys = described_class.new(server).as_json["apps"].keys
+    expect(keys).to eq(keys.sort)
+    expect(keys).to include("aa-app", "zz-app")
+    expect(described_class.new(server).etag).to eq(before)
+    expect(a).to be_persisted
+  end
 end

@@ -7,7 +7,7 @@ module Api
 
         def create
           payload = params.permit(:disk_bytes, :pruned_unuploaded, dropped: {}, drains: [ :id, :last_error, :last_success_at, :dropped ])
-          @server.update_columns(logs_status: payload.to_h.except("drains").merge("drains" => payload[:drains].to_a.map(&:to_h)),
+          @server.update_columns(logs_status: payload.to_h.except("drains").merge("drains" => payload[:drains].to_a.map { |d| d.to_h.merge("last_error" => d[:last_error]&.slice(0, 1000)) }),
                                  logs_status_at: Time.current)
           mine = LogDrain.where(app_record_id: @server.app_records.select(:id))
           payload[:drains].to_a.each do |d|
