@@ -53,6 +53,7 @@ type Collector struct {
 	cursorDir string
 	now       func() time.Time
 	backoff   time.Duration
+	started   time.Time // Run start; containers without a cursor are read from max(StartedAt, started)
 
 	mu        sync.Mutex
 	following map[string]*follow // container id -> active follower
@@ -75,6 +76,7 @@ func NewCollector(api DockerAPI, w *Writer, lim *Limiter, sink Sink, cursorDir s
 // done, then waits for every follower to write its final cursor.
 func (c *Collector) Run(ctx context.Context) error {
 	defer c.wg.Wait()
+	c.started = c.now()
 	if err := os.MkdirAll(c.cursorDir, 0o755); err != nil {
 		return err
 	}
@@ -204,10 +206,20 @@ func (c *Collector) followOnce(ctx context.Context, id string) {
 
 	cur := &cursor{path: filepath.Join(c.cursorDir, id)}
 	cur.load()
-	opts := container.LogsOptions{ShowStdout: true, ShowStderr: true, Follow: true, Timestamps: true}
-	if !cur.from.IsZero() {
-		opts.Since = strconv.FormatInt(cur.from.Unix(), 10) // second granularity; finer dupes dropped below
+	since := cur.from
+	if since.IsZero() {
+		// No cursor: never replay history the old pipeline already shipped.
+		// Containers already running at Run start are read from then, newer ones from their start.
+		cur.floor = c.started
+		if insp.State != nil {
+			if st, err := time.Parse(time.RFC3339Nano, insp.State.StartedAt); err == nil && st.After(cur.floor) {
+				cur.floor = st
+			}
+		}
+		since = cur.floor
 	}
+	opts := container.LogsOptions{ShowStdout: true, ShowStderr: true, Follow: true, Timestamps: true,
+		Since: strconv.FormatInt(since.Unix(), 10)} // second granularity; finer lines filtered in handle
 	rc, err := c.api.ContainerLogs(ctx, id, opts)
 	if err != nil {
 		c.warn("logs:"+id, "logs: follow %.12s: %v", id, err)
@@ -236,10 +248,12 @@ func (c *Collector) followOnce(ctx context.Context, id string) {
 }
 
 // cursor is the resume point for one container: from is what was on disk at
-// start (lines at or before it are dupes); last is the newest line processed.
+// start (lines at or before it are dupes); floor, used when there was no
+// cursor, drops lines before it; last is the newest line processed.
 type cursor struct {
 	path    string
 	from    time.Time
+	floor   time.Time
 	mu      sync.Mutex
 	last    time.Time
 	written time.Time
@@ -324,6 +338,9 @@ func (s source) handle(raw, stream string) {
 	}
 	if !s.cur.from.IsZero() && !t.After(s.cur.from) {
 		return // already collected before the restart
+	}
+	if t.Before(s.cur.floor) {
+		return // history from before this collector or container started
 	}
 	// ponytail: the cursor also advances past rate-limited lines, so a restart neither replays nor re-counts them.
 	s.cur.advance(t)

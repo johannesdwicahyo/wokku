@@ -22,7 +22,8 @@ import (
 type fakeCtr struct {
 	labels map[string]string
 	tty    bool
-	logs   []byte // raw stream returned by ContainerLogs (then EOF)
+	start  time.Time // State.StartedAt; zero = long before t0
+	logs   []byte    // raw stream returned by ContainerLogs (then EOF)
 }
 
 type fakeDocker struct {
@@ -56,8 +57,9 @@ func (f *fakeDocker) ContainerInspect(ctx context.Context, id string) (container
 	defer f.mu.Unlock()
 	c := f.ctrs[id]
 	return container.InspectResponse{
-		ContainerJSONBase: &container.ContainerJSONBase{ID: id, Name: "/" + id + "-name"},
-		Config:            &container.Config{Labels: c.labels, Tty: c.tty},
+		ContainerJSONBase: &container.ContainerJSONBase{ID: id, Name: "/" + id + "-name",
+			State: &container.State{StartedAt: c.start.Format(time.RFC3339Nano)}},
+		Config: &container.Config{Labels: c.labels, Tty: c.tty},
 	}, nil
 }
 
@@ -131,6 +133,7 @@ func newHarness(t *testing.T, root string, burst int) *harness {
 	h.w = NewWriter(root, func() time.Time { return t0 })
 	h.lim = NewLimiter(0, burst, func() time.Time { return t0 })
 	h.c = NewCollector(h.d, h.w, h.lim, h.sink, h.cursors)
+	h.c.now = func() time.Time { return t0 } // collector starts at t0; test lines are at/after it
 	return h
 }
 
@@ -232,6 +235,7 @@ func TestCollectorCursorResume(t *testing.T) {
 	h2 := newHarness(t, root2, 100)
 	h2.cursors = h.cursors
 	h2.c = NewCollector(h2.d, h2.w, h2.lim, h2.sink, h.cursors)
+	h2.c.now = h.c.now
 	h2.d.ctrs["c1"] = &fakeCtr{labels: shopWeb, tty: true, logs: raw(ts(t2)+" b", ts(t3)+" c", ts(t4)+" d")}
 	h2.d.listed = []string{"c1"}
 	h2.run(t, func() bool { return h2.d.calls("c1") == 1 && h2.sink.n() == 1 })
@@ -330,4 +334,36 @@ func TestCollectorEventsErrorRelists(t *testing.T) {
 		defer h.d.mu.Unlock()
 		return h.d.lists >= 2
 	})
+}
+
+func TestCollectorNoCursorSkipsHistory(t *testing.T) {
+	h := newHarness(t, t.TempDir(), 100)
+	h.d.ctrs["c1"] = &fakeCtr{labels: shopWeb, tty: true, start: t0.Add(-time.Hour),
+		logs: raw(ts(t0.Add(-time.Minute))+" old", ts(t0.Add(-time.Millisecond))+" older", ts(t0)+" at", ts(t0.Add(time.Second))+" new")}
+	h.d.listed = []string{"c1"}
+	h.run(t, func() bool { return h.sink.n() == 2 })
+	ls := h.written(t)
+	if len(ls) != 2 || ls[0].M != "at" || ls[1].M != "new" {
+		t.Fatalf("%+v", ls)
+	}
+	if want := strconv.FormatInt(t0.Unix(), 10); h.d.since["c1"] != want {
+		t.Fatalf("since %q want %q", h.d.since["c1"], want)
+	}
+}
+
+func TestCollectorNoCursorNewContainerFromStart(t *testing.T) {
+	h := newHarness(t, t.TempDir(), 100)
+	st := t0.Add(5 * time.Second)
+	h.d.ctrs["n1"] = &fakeCtr{labels: shopWeb, tty: true, start: st,
+		logs: raw(ts(st)+" boot", ts(st.Add(time.Millisecond))+" ready")}
+	go func() {
+		h.d.evs <- events.Message{Type: events.ContainerEventType, Action: events.ActionStart, Actor: events.Actor{ID: "n1"}}
+	}()
+	h.run(t, func() bool { return h.sink.n() == 2 })
+	if ls := h.written(t); len(ls) != 2 {
+		t.Fatalf("%+v", ls)
+	}
+	if want := strconv.FormatInt(st.Unix(), 10); h.d.since["n1"] != want {
+		t.Fatalf("since %q want %q", h.d.since["n1"], want)
+	}
 }
