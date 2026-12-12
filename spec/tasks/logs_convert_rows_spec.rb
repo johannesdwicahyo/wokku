@@ -9,7 +9,7 @@ RSpec.describe "wokku:logs:convert_rows" do
   before(:all) { Rails.application.load_tasks unless Rake::Task.task_defined?("wokku:logs:convert_rows") }
 
   before do
-    stub_const("ENV", ENV.to_hash.merge("WOKKU_LOGS_STORE" => root.to_s))
+    stub_const("ENV", ENV.to_hash.merge("WOKKU_LOGS_STORE" => root.to_s, "UNTIL" => "2026-12-02T00:00:00Z"))
     t = Time.utc(2026, 12, 1, 10, 0, 5)
     [ [ t, "wokku-#{app.name}-worker.1", "error", "boom" ],
       [ t + 10, "wokku-#{app.name}-web.1", nil, "a" ],
@@ -52,10 +52,31 @@ RSpec.describe "wokku:logs:convert_rows" do
   end
 
   it "writes nothing on DRY_RUN" do
-    stub_const("ENV", ENV.to_hash.merge("WOKKU_LOGS_STORE" => root.to_s, "DRY_RUN" => "1"))
-    out = run
+    stub_const("ENV", ENV.to_hash.merge("WOKKU_LOGS_STORE" => root.to_s, "DRY_RUN" => "1").except("UNTIL"))
+    out = nil
+    expect { out = run }.to output(/UNTIL is not set/).to_stderr
     expect(LogBlock.count).to eq(0)
     expect(out).to include("3 rows -> 2 blocks")
+  end
+
+  it "requires UNTIL for a real run" do
+    stub_const("ENV", ENV.to_hash.merge("WOKKU_LOGS_STORE" => root.to_s).except("UNTIL"))
+    expect { run }.to raise_error(SystemExit).and output(/UNTIL=<iso8601> is required/).to_stderr
+    expect(LogBlock.count).to eq(0)
+  end
+
+  it "rejects an unparseable UNTIL" do
+    stub_const("ENV", ENV.to_hash.merge("WOKKU_LOGS_STORE" => root.to_s, "UNTIL" => "yesterday"))
+    expect { run }.to raise_error(SystemExit).and output(/UNTIL/).to_stderr
+  end
+
+  it "converts only rows strictly before UNTIL and prints the cutoff" do
+    # Rows at 10:00:05, 10:00:15 and 10:01:15; cut at 10:01:15 drops the last (the overlap Vector still writes).
+    stub_const("ENV", ENV.to_hash.merge("WOKKU_LOGS_STORE" => root.to_s, "UNTIL" => "2026-12-01T10:01:15Z"))
+    out = run
+    expect(app.log_blocks.pluck(:line_count)).to eq([ 2 ])
+    expect(out).to include("until=2026-12-01T10:01:15Z")
+    expect(out).to include("2 rows converted")
   end
 
   it "accepts several comma-separated ids and warns on unknown ones" do

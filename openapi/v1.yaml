@@ -414,6 +414,8 @@ components:
           - syslog
         url:
           type: string
+          description: Display form. Any query string is masked as "?…"; credentials
+            belong in the token, not the URL.
         enabled:
           type: boolean
         last_error:
@@ -7149,6 +7151,10 @@ paths:
                     enum:
                     - durable
                     - live
+                  truncated:
+                    type: boolean
+                    description: Present (true) only when a durable search stopped
+                      at its scan budget; narrow since/until to see older matches.
         '502':
           description: durable store empty and the live SSH tail failed (dokku_command_failed)
           content:

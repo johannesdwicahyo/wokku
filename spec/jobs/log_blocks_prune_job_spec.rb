@@ -6,7 +6,7 @@ RSpec.describe LogBlocksPruneJob do
 
   before do
     stub_const("ENV", ENV.to_hash.merge("WOKKU_LOGS_STORE" => root.to_s))
-    allow(Wokku.config).to receive(:log_retention_days_for).and_return(1)
+    allow(Wokku.config).to receive(:log_retention_days_for!).and_return(1)
   end
 
   after { FileUtils.rm_rf(root) }
@@ -52,7 +52,7 @@ RSpec.describe LogBlocksPruneJob do
   [ nil, 0, -1, "7" ].each do |bad|
     it "skips an app with invalid retention #{bad.inspect} and keeps its blocks" do
       old = block(app, 2.days.ago, "old")
-      allow(Wokku.config).to receive(:log_retention_days_for).and_return(bad)
+      allow(Wokku.config).to receive(:log_retention_days_for!).and_return(bad)
       expect { described_class.perform_now }.not_to raise_error
       expect(LogBlock.exists?(old.id)).to be true
     end
@@ -62,7 +62,7 @@ RSpec.describe LogBlocksPruneJob do
     bad_app = create(:app_record)
     block(bad_app, 2.days.ago, "bad")
     good = block(app, 2.days.ago, "good")
-    allow(Wokku.config).to receive(:log_retention_days_for) { |a| a == bad_app ? raise("boom") : 1 }
+    allow(Wokku.config).to receive(:log_retention_days_for!) { |a| a == bad_app ? raise("boom") : 1 }
     described_class.perform_now
     expect(LogBlock.exists?(good.id)).to be false
     expect(LogBlock.where(app_record_id: bad_app.id)).to exist

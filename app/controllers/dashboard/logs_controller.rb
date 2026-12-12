@@ -40,9 +40,12 @@ module Dashboard
       @until = parse_time(params[:until]) || Time.current
 
       if block_store?
-        @persisted_logs = ::Logs::Store.search(@app, from: @since, to: @until, level: @level_filter,
-                                                     q: @search_query, limit: 500).lines
-        @has_persisted = @persisted_logs.any?
+        result = ::Logs::Store.search(@app, from: @since, to: @until, level: @level_filter,
+                                            q: @search_query, limit: 500)
+        @persisted_logs = result.lines
+        @search_truncated = result.truncated
+        # A truncated empty search is still an answer ("stopped early"), not a reason to tail live.
+        @has_persisted = @persisted_logs.any? || @search_truncated
       else
         @persisted_logs = Log.for_app(@app)
                              .since(@since).until_(@until)

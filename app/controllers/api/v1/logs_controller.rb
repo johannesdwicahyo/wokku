@@ -34,9 +34,12 @@ module Api
         until_time = parse_time!(params[:until]) || Time.current
         lines = (params[:lines] || 100).to_i.clamp(1, 1000)
 
+        truncated = false
         logs = if app_record.server&.wokkud_logs_enabled?
-          ::Logs::Store.search(app_record, from: since, to: until_time, level: params[:level],
-                                           q: params[:q], limit: lines).lines
+          result = ::Logs::Store.search(app_record, from: since, to: until_time, level: params[:level],
+                                                    q: params[:q], limit: lines)
+          truncated = result.truncated
+          result.lines
         else
           Log.for_app(app_record)
              .since(since)
@@ -51,10 +54,12 @@ module Api
         # Only fall back to SSH if durable is empty AND the request is completely
         # unfiltered. A filtered query like ?level=error with no matches is a
         # legitimate empty result, not a reason to tail unfiltered SSH logs.
-        if logs.empty? && since_param.blank? && params[:level].blank? && params[:q].blank?
+        if logs.empty? && !truncated && since_param.blank? && params[:level].blank? && params[:q].blank?
           render_live_fallback(app_record, lines)
         else
-          render json: { logs: logs.map { |log| serialize_log(log) }, source: "durable" }
+          body = { logs: logs.map { |log| serialize_log(log) }, source: "durable" }
+          body[:truncated] = true if truncated # additive: only present when the scan stopped early
+          render json: body
         end
       end
 

@@ -35,4 +35,24 @@ RSpec.describe "API logs from blocks", type: :request do
     expect(row.keys).to eq(off_keys)
     expect(off_keys).to eq(%w[ts container level line])
   end
+
+  it "adds truncated: true only when the search stopped early" do
+    server.update_columns(wokkud_logs_enabled: true)
+    seed_block
+    get "/api/v1/apps/#{app_record.id}/logs", headers: headers
+    expect(response.parsed_body).not_to have_key("truncated")
+
+    stub_const("Logs::Store::SCAN_BUDGET_BYTES", 0)
+    create(:log_block, app_record: app_record, server: server, started_at: 3.hours.ago, ended_at: 2.hours.ago,
+                       path: "#{app_record.id}/missing.ndjson.gz")
+    get "/api/v1/apps/#{app_record.id}/logs", headers: headers, params: { q: "block" }
+    expect(response.parsed_body["truncated"]).to be(true)
+    expect(response.parsed_body["source"]).to eq("durable")
+  end
+
+  it "documents truncated in the OpenAPI logs response" do
+    spec = YAML.safe_load_file(Wokku.config.openapi_path, permitted_classes: [ Date, Time ])
+    props = spec.dig("paths", "/api/v1/apps/{app_id}/logs", "get", "responses", "200", "content", "application/json", "schema", "properties")
+    expect(props.dig("truncated", "type")).to eq("boolean")
+  end
 end

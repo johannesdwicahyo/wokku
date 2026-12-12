@@ -1,5 +1,13 @@
 id:
+  activerecord:
+    errors:
+      models:
+        log_drain:
+          attributes:
+            url:
+              userinfo: "tidak boleh berisi username atau password — isi kredensialnya di kolom Token"
   logs:
+    search_truncated: "Pencarian berhenti lebih awal — persempit rentang waktu untuk melihat hasil yang lebih lama."
     drains:
       title: "Log drain"
       subtitle: "Teruskan log aplikasi ini ke endpoint HTTPS atau syslog+TLS milikmu. Gratis, maksimal 3 per aplikasi."

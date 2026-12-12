@@ -30,6 +30,18 @@ RSpec.describe "API v1 log drains", type: :request do
     expect(row.keys).not_to include("token")
   end
 
+  it "lists the display form of the URL, never its query secret" do
+    create(:log_drain, app_record: app_record, url: "https://logs.example.com/in?api_key=s3cretq")
+    get base, headers: headers
+    expect(JSON.parse(response.body).first["url"]).to eq("https://logs.example.com/in?…")
+    expect(response.body).not_to include("s3cretq")
+  end
+
+  it "422s on a URL with credentials" do
+    post base, params: { url: "https://u:p@logs.example.com/in" }, headers: headers
+    expect(response).to have_http_status(:unprocessable_content)
+  end
+
   it "422s on a non-public destination" do
     post base, params: { url: "https://10.0.0.1/x" }, headers: headers
     expect(response).to have_http_status(:unprocessable_content)

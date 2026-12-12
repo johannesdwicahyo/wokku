@@ -34,9 +34,10 @@ module Api
         @app_record = policy_scope(AppRecord).lookup!(params[:app_id])
       end
 
-      # The token is write-only: never serialised.
+      # The token is write-only: never serialised. The URL is the display form
+      # (query masked): viewers can list drains, and webhook URLs carry secrets.
       def payload(drain)
-        drain.slice(:id, :kind, :url, :enabled, :last_error, :last_success_at)
+        drain.slice(:id, :kind, :enabled, :last_error, :last_success_at).merge("url" => drain.display_url)
       end
     end
   end

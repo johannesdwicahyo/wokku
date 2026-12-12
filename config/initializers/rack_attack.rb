@@ -156,9 +156,20 @@ class Rack::Attack
     req.ip if req.path.start_with?("/api/") && !%w[/api/v1/auth/login /api/v1/auth/apple /api/v1/auth/mobile/token].include?(wokku_path(req)) && !agent_token_digest(req)
   end
 
-  # 10x one host's observed peak; bounds a single runaway agent.
+  def self.agent_logs_path?(req)
+    wokku_path(req).start_with?("/api/v1/agent/logs/")
+  end
+
+  # 10x one host's observed peak; bounds a single runaway agent. The logs
+  # unit (same token) has its own bucket below, so a log-upload catch-up
+  # can never 429 the agent's heartbeats and op claims.
   throttle("agent/token", limit: 600, period: 1.minute) do |req|
-    agent_token_digest(req)
+    agent_token_digest(req) unless agent_logs_path?(req)
+  end
+
+  throttle("agent/logs", limit: 1200, period: 1.minute) do |req|
+    digest = agent_logs_path?(req) && agent_token_digest(req)
+    "logs:#{digest}" if digest
   end
 
   # Tokens aren't validated here, so random 64-hex bearers would each get

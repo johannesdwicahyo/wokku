@@ -6,7 +6,7 @@ class LogBlocksPruneJob < ApplicationJob
   def perform
     deleted = 0
     AppRecord.where(id: LogBlock.distinct.select(:app_record_id)).find_each do |app|
-      days = Wokku.config.log_retention_days_for(app)
+      days = Wokku.config.log_retention_days_for!(app) # strict: never delete on a fallback guess
       unless days.is_a?(Integer) && days.positive?
         Rails.logger.warn "LogBlocksPruneJob: skipping #{app.id}, invalid retention #{days.inspect}"
         next

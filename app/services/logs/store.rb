@@ -100,7 +100,7 @@ module Logs
 
     # Level falls back to Log.detect_level so flag-on matches the flag-off contract.
     def self.build_line(row, ts, level)
-      Line.new(ts: ts, container: row["c"], process: row["p"], stream: row["s"],
+      Line.new(ts: ts.in_time_zone, container: row["c"], process: row["p"], stream: row["s"],
                level: level, line: row["m"].to_s)
     end
     private_class_method :build_line

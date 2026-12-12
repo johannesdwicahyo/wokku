@@ -92,6 +92,12 @@ RSpec.describe Logs::Store, ".search" do
     expect(seen).to eq(%w[c2 c1 b2 Hello\ World a2 a1])
   end
 
+  it "returns timestamps in the app time zone, like Log rows" do
+    ts = Time.use_zone("Asia/Jakarta") { described_class.search(app_rec).lines.first.ts }
+    expect(ts.time_zone.name).to eq("Asia/Jakarta")
+    expect(ts.strftime("%H:%M:%S")).to eq("17:02:02")
+  end
+
   it "falls back to Log.detect_level for lines without a level" do
     write_block(3, [ row(3, 1, "plain text", l: ""), row(3, 2, "DEBUG details", l: "") ])
     expect(described_class.search(app_rec, level: "info").lines.map(&:line)).to include("plain text")

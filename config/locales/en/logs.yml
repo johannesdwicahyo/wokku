@@ -1,5 +1,13 @@
 en:
+  activerecord:
+    errors:
+      models:
+        log_drain:
+          attributes:
+            url:
+              userinfo: "must not contain a username or password — put the credential in the Token field"
   logs:
+    search_truncated: "Search stopped early — narrow the time range to see older matches."
     drains:
       title: "Log drains"
       subtitle: "Forward this app's logs to your own HTTPS or syslog+TLS endpoint. Free, up to 3 per app."

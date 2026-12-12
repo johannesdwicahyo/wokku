@@ -19,6 +19,35 @@ RSpec.describe LogDrain do
     end
   end
 
+  [ "https://user:pass@logs.example.com/in", "syslog+tls://user@logs.example.com:6514" ].each do |url|
+    it "rejects credentials in the URL (#{url.split('://').first})" do
+      drain = build(:log_drain, url: url, kind: nil)
+      expect(drain).not_to be_valid
+      expect(drain.errors[:url].join).to include(I18n.t("activerecord.errors.models.log_drain.attributes.url.userinfo"))
+    end
+  end
+
+  it "has an Indonesian credentials-in-URL message" do
+    drain = build(:log_drain, url: "https://u:p@logs.example.com/in")
+    I18n.with_locale(:id) { drain.valid?; expect(drain.errors[:url].join).to include("kredensial") }
+  end
+
+  describe "#display_url" do
+    it "masks the query and drops the fragment" do
+      expect(build(:log_drain, url: "https://logs.example.com:8443/in/x?api_key=s3cret#f").display_url)
+        .to eq("https://logs.example.com:8443/in/x?…")
+    end
+
+    it "leaves a plain URL alone" do
+      expect(build(:log_drain, url: "https://logs.example.com/in").display_url).to eq("https://logs.example.com/in")
+      expect(build(:log_drain, url: "syslog+tls://logs.example.com:6514").display_url).to eq("syslog+tls://logs.example.com:6514")
+    end
+
+    it "strips userinfo on legacy rows" do
+      expect(build(:log_drain, url: "https://u:p@logs.example.com/in").display_url).to eq("https://logs.example.com/in")
+    end
+  end
+
   it "rejects non-TLS syslog" do
     expect(build(:log_drain, kind: "syslog", url: "syslog://logs.example.com:514")).not_to be_valid
   end

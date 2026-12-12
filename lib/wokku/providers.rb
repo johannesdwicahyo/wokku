@@ -239,11 +239,21 @@ module Wokku
 
     # Days of logs kept for an app. `log_retention_days` is a callable
     # (app -> Integer) the managed host injects (plan-based); OSS default is
-    # WOKKU_LOG_RETENTION_DAYS or 7.
-    def log_retention_days_for(app)
-      return Integer(@log_retention_days.call(app)) if @log_retention_days
+    # WOKKU_LOG_RETENTION_DAYS or 7. Strict: raises on a bad or non-positive
+    # value. Use it where a wrong guess deletes data (pruning).
+    def log_retention_days_for!(app)
+      days = Integer(@log_retention_days ? @log_retention_days.call(app) : ENV.fetch("WOKKU_LOG_RETENTION_DAYS", 7))
+      raise ArgumentError, "retention must be positive, got #{days}" unless days.positive?
+      days
+    end
 
-      Integer(ENV.fetch("WOKKU_LOG_RETENTION_DAYS", 7))
+    # Lenient: falls back to 7 (with a warning) so one bad value can't break
+    # a whole host's logs config.
+    def log_retention_days_for(app)
+      log_retention_days_for!(app)
+    rescue StandardError => e
+      Rails.logger.warn "log retention for #{app.respond_to?(:id) ? app.id : app.inspect}: #{e.class}: #{e.message}; using 7"
+      7
     end
 
     def owned_domains

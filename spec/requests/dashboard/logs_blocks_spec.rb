@@ -29,6 +29,22 @@ RSpec.describe "Dashboard logs from blocks", type: :request do
     expect(response.body).not_to include("<script>alert(1)")
   end
 
+  it "says when a search stopped early at the scan budget" do
+    app_rec.server.update_columns(wokkud_logs_enabled: true)
+    block_with("busy")
+    stub_const("Logs::Store::SCAN_BUDGET_BYTES", 0)
+    create(:log_block, app_record: app_rec, started_at: 3.hours.ago, ended_at: 2.hours.ago, path: "#{app_rec.id}/missing.ndjson.gz")
+    get dashboard_app_logs_path(app_rec, deferred: 1, q: "nomatch")
+    expect(response.body).to include(I18n.t("logs.search_truncated"))
+  end
+
+  it "does not show the stopped-early note for a complete search" do
+    app_rec.server.update_columns(wokkud_logs_enabled: true)
+    block_with("busy")
+    get dashboard_app_logs_path(app_rec, deferred: 1)
+    expect(response.body).not_to include(I18n.t("logs.search_truncated"))
+  end
+
   it "still reads Log rows when the flag is off" do
     Log.create!(server: app_rec.server, app_record: app_rec, container: "c", ts: 1.hour.ago, line: "from table", level: "info")
     get dashboard_app_logs_path(app_rec, deferred: 1)

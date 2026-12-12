@@ -13,10 +13,27 @@ class LogDrain < ApplicationRecord
   validates :kind, inclusion: { in: KINDS }
   validates :url, presence: true
   validate :url_matches_kind
+  validate :no_userinfo
   validate :public_destination
   validate :under_per_app_limit
 
+  # What team members (viewers included) see: no userinfo, query masked,
+  # fragment dropped. Logs::ConfigBuilder still sends the full URL to the host.
+  def display_url
+    u = URI.parse(url.to_s)
+    port = ":#{u.port}" if u.port && u.port != u.default_port
+    "#{u.scheme}://#{u.host}#{port}#{u.path}#{'?…' if u.query}"
+  rescue URI::InvalidURIError
+    ""
+  end
+
   private
+
+  def no_userinfo
+    errors.add(:url, :userinfo) if URI.parse(url.to_s).userinfo.present?
+  rescue URI::InvalidURIError
+    nil # url_matches_kind reports it
+  end
 
   def url_matches_kind
     case kind

@@ -6,9 +6,22 @@ namespace :wokku do
     # One-off: convert per-line `logs` rows into gzip NDJSON blocks (one per UTC
     # minute) via Logs::Store.ingest!, so history is continuous at cutover.
     # Idempotent (same bytes => same sha => :duplicate). DRY_RUN=1 writes nothing.
-    desc "Convert Log rows into log blocks: wokku:logs:convert_rows[app_ids] (ids: comma-separated inside the brackets, or space-separated in quotes)"
+    # UNTIL=<iso8601> (required unless DRY_RUN) converts only rows with ts < UNTIL:
+    # set it to when the wokkud logs unit started, so lines both it and Vector
+    # captured during the overlap are not stored twice.
+    desc "Convert Log rows into log blocks: UNTIL=<iso8601> wokku:logs:convert_rows[app_ids] (ids: comma-separated inside the brackets, or space-separated in quotes)"
     task :convert_rows, [ :app_ids ] => :environment do |_t, args|
       dry = ENV["DRY_RUN"].present?
+      cutoff = begin
+        ENV["UNTIL"].presence && Time.iso8601(ENV["UNTIL"])
+      rescue ArgumentError
+        abort "UNTIL=#{ENV['UNTIL'].inspect} is not an ISO 8601 time (e.g. 2026-12-12T03:00:00Z)"
+      end
+      if cutoff.nil?
+        abort "UNTIL=<iso8601> is required: the time the wokkud logs unit started (rows from then on are already in blocks)" unless dry
+        warn "UNTIL is not set: counting every row (a real run requires it)"
+      end
+      rows_for = ->(app) { cutoff ? Log.where(app_record_id: app.id).where("ts < ?", cutoff) : Log.where(app_record_id: app.id) }
       # Rake splits bracket args on commas: the rest land in args.extras.
       ids = [ args[:app_ids], *args.extras ].join(" ").split(/[\s,]+/).reject(&:blank?)
       (ids - AppRecord.where(id: ids).pluck(:id).map(&:to_s)).each { |i| warn "no such app id: #{i}" }
@@ -37,9 +50,9 @@ namespace :wokku do
 
       apps.find_each do |app|
         procs = app.dyno_allocations.pluck(:process_type)
-        count = Log.where(app_record_id: app.id).count
+        count = rows_for.(app).count
         if dry
-          minutes = Log.where(app_record_id: app.id).distinct.count("date_trunc('minute', ts)")
+          minutes = rows_for.(app).distinct.count("date_trunc('minute', ts)")
           puts "#{app.name}: #{count} rows -> #{minutes} blocks (dry run)"
           totals[:rows] += count
           totals[:blocks] += minutes
@@ -50,7 +63,7 @@ namespace :wokku do
         # Stream ordered by ts with keyset paging (find_each can't order by ts).
         last = nil
         loop do
-          scope = Log.where(app_record_id: app.id).reorder(:ts, :id)
+          scope = rows_for.(app).reorder(:ts, :id)
           scope = scope.where("(ts, id) > (?, ?)", last.ts, last.id) if last
           batch = scope.limit(5000).to_a
           break if batch.empty?
@@ -68,7 +81,7 @@ namespace :wokku do
         write_block.call(app, current, buf, procs) if buf.any?
         puts "#{app.name}: #{count} rows converted"
       end
-      puts "done: #{totals.map { |k, v| "#{k}=#{v}" }.join(' ')}#{' (dry run)' if dry}"
+      puts "done: #{totals.map { |k, v| "#{k}=#{v}" }.join(' ')} until=#{cutoff ? cutoff.utc.iso8601 : 'none'}#{' (dry run)' if dry}"
     end
   end
 end

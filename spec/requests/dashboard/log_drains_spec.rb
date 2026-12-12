@@ -33,6 +33,16 @@ RSpec.describe "Dashboard::LogDrains", type: :request do
     expect { delete "/dashboard/apps/#{app_record.id}/log_drains/#{d.id}" }.to change(LogDrain, :count).by(-1)
   end
 
+  it "shows a viewer the drain without its query-string secret" do
+    viewer = User.create!(email: "drain-dash-viewer2@example.com", password: "password123456")
+    TeamMembership.create!(user: viewer, team: app_record.team, role: :viewer)
+    create(:log_drain, app_record: app_record, url: "https://logs.example.com/in?api_key=s3cretq")
+    sign_in viewer
+    get "/dashboard/apps/#{app_record.id}/logs"
+    expect(response.body).to include("https://logs.example.com/in?…")
+    expect(response.body).not_to include("s3cretq")
+  end
+
   it "blocks a viewer from creating" do
     viewer = User.create!(email: "drain-dash-viewer@example.com", password: "password123456")
     TeamMembership.create!(user: viewer, team: app_record.team, role: :viewer)
