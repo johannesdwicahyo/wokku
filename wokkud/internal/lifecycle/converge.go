@@ -46,6 +46,9 @@ type swarmAPI interface {
 	ImageTagPush(ctx context.Context, localRef, registryRef string) error
 	// RolloutStatus returns a service's Swarm rolling-update status.
 	RolloutStatus(ctx context.Context, name string) (RolloutStatus, error)
+	// RolloutFailureReason is a best-effort one-line why the service's tasks
+	// created at/after since died ("" when unknown). Never an error.
+	RolloutFailureReason(ctx context.Context, name string, since time.Time) string
 	// ImageEntrypoint returns the image's ENTRYPOINT; an error (image not
 	// local) means "unknown" and callers fall back to exec form.
 	ImageEntrypoint(ctx context.Context, ref string) ([]string, error)
@@ -243,7 +246,11 @@ func waitRollout(ctx context.Context, s swarmAPI, name string, since time.Time) 
 				return nil
 			case "updating":
 			default:
-				return fmt.Errorf("%s: %w (%s): %s", name, ErrRolloutFailed, st.State, st.Message)
+				err := fmt.Errorf("%s: %w (%s): %s", name, ErrRolloutFailed, st.State, st.Message)
+				if reason := s.RolloutFailureReason(ctx, name, since); reason != "" {
+					err = fmt.Errorf("%w — reason: %s", err, reason)
+				}
+				return err
 			}
 		} else if time.Now().After(grace) {
 			return nil

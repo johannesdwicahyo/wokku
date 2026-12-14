@@ -8,7 +8,9 @@ package lifecycle
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"time"
 
@@ -111,6 +113,103 @@ func (r *realSwarmAPI) RolloutStatus(ctx context.Context, name string) (RolloutS
 		st.StartedAt = *svc.UpdateStatus.StartedAt
 	}
 	return st, nil
+}
+
+// failedTask is the slice of a dead Swarm task (plus its container, when it
+// still exists) that explains why it died.
+type failedTask struct {
+	Err, Message string
+	Unhealthy    bool
+	HealthOutput string // last health-check log output
+	ExitCode     int
+	OOMKilled    bool
+}
+
+// oneLine collapses all whitespace (incl. newlines) and caps at max runes.
+func oneLine(s string, max int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > max {
+		s = string(r[:max-1]) + "…"
+	}
+	return s
+}
+
+// formatRolloutReason picks ONE line from newest-first failed tasks:
+// unhealthy > OOM > non-zero exit > task error/message. Pure; never includes
+// env or logs.
+func formatRolloutReason(tasks []failedTask) string {
+	for _, t := range tasks {
+		if t.Unhealthy {
+			out := oneLine(t.HealthOutput, 120)
+			if out == "" {
+				out = "health check reported unhealthy"
+			}
+			return oneLine("the app's own health check failed: "+out+" (the image's HEALTHCHECK)", 200)
+		}
+	}
+	for _, t := range tasks {
+		if t.OOMKilled {
+			return "ran out of memory (killed at the memory limit)"
+		}
+	}
+	for _, t := range tasks {
+		if t.ExitCode != 0 {
+			return fmt.Sprintf("exited with code %d", t.ExitCode)
+		}
+	}
+	for _, t := range tasks {
+		if m := oneLine(t.Err, 200); m != "" {
+			return m
+		}
+	}
+	for _, t := range tasks {
+		if m := oneLine(t.Message, 200); m != "" && m != "started" && m != "finished" {
+			return m
+		}
+	}
+	return ""
+}
+
+// RolloutFailureReason is best-effort: any lookup failure yields "".
+func (r *realSwarmAPI) RolloutFailureReason(ctx context.Context, name string, since time.Time) string {
+	f := filters.NewArgs()
+	f.Add("service", name)
+	tasks, err := r.cli.TaskList(ctx, swarm.TaskListOptions{Filters: f})
+	if err != nil {
+		return ""
+	}
+	sort.Slice(tasks, func(i, j int) bool { return tasks[i].CreatedAt.After(tasks[j].CreatedAt) })
+	var failed []failedTask
+	for _, t := range tasks {
+		if t.CreatedAt.Before(since) || len(failed) >= 5 {
+			continue
+		}
+		switch t.Status.State {
+		case swarm.TaskStateFailed, swarm.TaskStateRejected, swarm.TaskStateShutdown, swarm.TaskStateOrphaned:
+		default:
+			continue
+		}
+		ft := failedTask{Err: t.Status.Err, Message: t.Status.Message}
+		if cs := t.Status.ContainerStatus; cs != nil {
+			ft.ExitCode = cs.ExitCode
+			if cs.ContainerID != "" {
+				if c, err := r.cli.ContainerInspect(ctx, cs.ContainerID); err == nil && c.State != nil {
+					ft.OOMKilled = c.State.OOMKilled
+					if c.State.ExitCode != 0 {
+						ft.ExitCode = c.State.ExitCode
+					}
+					if h := c.State.Health; h != nil && h.Status == "unhealthy" {
+						ft.Unhealthy = true
+						if n := len(h.Log); n > 0 {
+							ft.HealthOutput = h.Log[n-1].Output
+						}
+					}
+				}
+			}
+		}
+		failed = append(failed, ft)
+	}
+	return formatRolloutReason(failed)
 }
 
 func (r *realSwarmAPI) ServiceRemove(ctx context.Context, name string) error {

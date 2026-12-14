@@ -64,13 +64,31 @@ module Deploys
     rescue Timeout::Error
       raise
     rescue ::Lifecycle::Ops::Failed => e
-      raise RolledBack, "#{e.message}\nThe new version did not start, so the previous version is still running — check the app's logs." if e.op&.error_code == "rollout_failed"
+      raise RolledBack, "#{e.message}\n#{rollout_explanation(e.message)}" if e.op&.error_code == "rollout_failed"
       raise Error, e.message
     rescue ::Lifecycle::Ops::Timeout, ::Lifecycle::Ops::Busy, BuilderUnavailable => e
       raise Error, e.message
     end
 
     private
+
+    # wokkud appends " — reason: <one line>" when Docker knew why the new
+    # tasks died (unhealthy / OOM / exit code / task error).
+    def rollout_explanation(message)
+      reason = message[/ — reason: (.+)\z/, 1]&.strip
+      return "The new version did not start, so the previous version is still running — check the app's logs." if reason.blank?
+
+      case reason
+      when /\Athe app's own health check failed: (.*)\z/
+        "The new version was stopped because the app's own health check failed (#{$1}). Swarm kept the previous version running. " \
+          "If this is your Dockerfile's HEALTHCHECK, give it a longer --timeout/--start-period or remove it."
+      when /\Aran out of memory/
+        "The new version ran out of memory and was killed at the memory limit. Swarm kept the previous version running. " \
+          "Pick a bigger box size for this app and deploy again."
+      else
+        "The new version did not start: #{reason}. Swarm kept the previous version running — check the app's logs."
+      end
+    end
 
     def wokkud_build?(server)
       server.wokkud_builds_enabled? && !server.heartbeat_stale? && server.vitals&.dig("registry") == "ok"
