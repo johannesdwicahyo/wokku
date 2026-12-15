@@ -43,4 +43,17 @@ RSpec.describe Errors::NotifyJob, type: :job do
     run(issue)
     expect(ActionMailer::Base.deliveries).to be_empty
   end
+
+  it "counts emails, not issues, against the daily cap" do
+    run(Array.new(5) { create(:error_issue, app_record: app) })
+    9.times { run(create(:error_issue, app_record: app)) }
+    expect(ActionMailer::Base.deliveries.size).to eq(10)
+    run(create(:error_issue, app_record: app))
+    expect(ActionMailer::Base.deliveries.size).to eq(10)
+  end
+
+  it "sends the regressed subject for regressed issues" do
+    run(issue, "regressed")
+    expect(ActionMailer::Base.deliveries.first.subject).to start_with("[Wokku] Error is back in #{app.name}")
+  end
 end
