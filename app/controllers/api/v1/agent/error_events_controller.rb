@@ -12,11 +12,15 @@ module Api
           return head :bad_request if raw.bytesize > MAX_BYTES
 
           mine = @server.app_records.pluck(:id).to_set
-          lines = raw.each_line.filter_map { |l| JSON.parse(l) if l.present? }
+          lines = begin
+            raw.each_line.filter_map { |l| JSON.parse(l) if l.present? }
+          rescue JSON::ParserError
+            return head :bad_request
+          end
           lines = lines.select { |l| l.is_a?(Hash) && mine.include?(l["app_id"]) }
           ::Errors::Ingest.call(server: @server, lines: lines)
           head :accepted
-        rescue Zlib::Error, JSON::ParserError
+        rescue Zlib::Error
           head :bad_request
         end
       end
