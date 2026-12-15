@@ -6,7 +6,7 @@ class ErrorsMailer < ApplicationMailer
     @issues = Array(issues)
     @reason = reason.to_s
     @app = @issues.first.app_record
-    @settings_url = edit_dashboard_app_url(@app)
+    @settings_url = dashboard_app_error_issues_url(@app)
     @links = @issues.to_h { |i| [ i.id, issue_links(i) ] }
 
     mail(to: recipients, subject: subject_for)
@@ -25,12 +25,10 @@ class ErrorsMailer < ApplicationMailer
     end
   end
 
-  # One place for link building so the real issue route can replace the
-  # path segment once the dashboard issue pages exist.
   def issue_links(issue)
     at = issue.error_events.maximum(:occurred_at) || issue.last_seen_at || Time.current
     {
-      issue: "#{dashboard_app_url(@app)}/issues/#{issue.id}",
+      issue: dashboard_app_error_issue_url(@app, issue),
       logs: dashboard_app_logs_url(@app, since: (at - 2.minutes).utc.iso8601, until: (at + 2.minutes).utc.iso8601)
     }
   end

@@ -1,3 +1,8 @@
+<% if (n = new_issues_count) > 0 %>
+  <%= link_to t("error_issues.badge", count: n, version: current_release.version),
+        helpers.dashboard_app_error_issues_path(app, since_release: "current"),
+        class: "mb-4 block border border-warn rounded-md px-4 py-2 text-sm text-ink hover:bg-bg-deep" %>
+<% end %>
 <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-4">
   <div class="min-w-0 space-y-4">
     <%= render Organisms::AppStatusBoardComponent.new(app: app, stats: stats, current_release: current_release) %>

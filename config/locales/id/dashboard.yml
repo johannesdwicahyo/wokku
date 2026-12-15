@@ -227,6 +227,7 @@ id:
       terminal: "Terminal"
       scaling: "Scaling"
       logs: "Log"
+      issues: "Masalah"
       domains: "Domain"
       security: "Kerentanan"
       checks: "Pengecekan"

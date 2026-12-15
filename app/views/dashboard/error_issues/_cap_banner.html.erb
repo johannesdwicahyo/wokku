@@ -1,0 +1,5 @@
+<% if @over_cap %>
+  <div class="mb-4 border border-warn rounded-md px-4 py-3 text-sm text-ink" role="alert">
+    <%= t("error_issues.over_cap", limit: number_with_delimiter(@cap_limit), count: number_with_delimiter(@over_cap_by)) %>
+  </div>
+<% end %>

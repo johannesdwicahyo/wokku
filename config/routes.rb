@@ -94,6 +94,11 @@ Rails.application.routes.draw do
       resources :deploys, only: [ :show ], controller: "deploys"
       resource :logs, only: [ :show ], controller: "logs"
       resources :log_drains, only: [ :create, :destroy ], controller: "log_drains"
+      resources :error_issues, path: "issues", only: [ :index, :show, :update ], controller: "error_issues"
+      resource :error_settings, only: [ :update ], controller: "error_settings" do
+        post :rotate_key
+        delete :custom_dsn
+      end
       resource :metrics, only: [ :show ], controller: "metrics"
       # Per-app HTTP-request monitor (req-rate, p50/p95, error %) backed
       # by Vector-shipped RequestAggregate buckets. Distinct from the

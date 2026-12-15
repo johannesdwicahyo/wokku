@@ -1,0 +1,22 @@
+<%# Shown when the app has never had an issue. The DSN is a secret-ish write key: team members only (policy-gated page). %>
+<div class="border border-line bg-paper rounded-md p-6 space-y-4">
+  <h2 class="font-headline text-base font-bold text-ink"><%= t("error_issues.setup.title") %></h2>
+  <p class="text-sm text-ink-soft"><%= t("error_issues.setup.intro") %></p>
+  <% if dsn.present? %>
+    <p class="text-xs text-dim"><%= t("error_issues.setup.dsn") %></p>
+    <pre class="text-xs bg-bg-deep border border-line rounded-md p-3 overflow-x-auto"><%= dsn %></pre>
+  <% else %>
+    <p class="text-xs text-dim"><%= t("error_issues.setup.no_dsn") %></p>
+  <% end %>
+  <% {
+    rails:   "# Gemfile\ngem \"sentry-ruby\"\ngem \"sentry-rails\"\n\n# config/initializers/sentry.rb\nSentry.init do |config|\n  config.dsn = ENV[\"SENTRY_DSN\"]\nend",
+    ruby:    "require \"sentry-ruby\"\n\nSentry.init do |config|\n  config.dsn = ENV[\"SENTRY_DSN\"]\nend",
+    express: "// npm i @sentry/node\nconst Sentry = require(\"@sentry/node\");\nSentry.init({ dsn: process.env.SENTRY_DSN });\n// after your routes:\nSentry.setupExpressErrorHandler(app);",
+    nextjs:  "// npm i @sentry/nextjs  (server only: sentry.server.config.ts)\nimport * as Sentry from \"@sentry/nextjs\";\nSentry.init({ dsn: process.env.SENTRY_DSN });"
+  }.each do |key, snippet| %>
+    <div>
+      <p class="text-xs font-medium text-ink mb-1"><%= t("error_issues.setup.#{key}") %></p>
+      <pre class="text-xs bg-bg-deep border border-line rounded-md p-3 overflow-x-auto"><%= snippet %></pre>
+    </div>
+  <% end %>
+</div>

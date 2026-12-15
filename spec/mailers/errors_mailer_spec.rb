@@ -14,7 +14,7 @@ RSpec.describe ErrorsMailer, type: :mailer do
     expect(html).not_to include("<script>")
     expect(html).to include("&lt;script&gt;")
     expect(html).to include("/issues/#{issue.id}")
-    expect(html).to include("/edit")
+    expect(html).to include("/dashboard/apps/#{app.id}/issues\"")
     expect(mail.text_part.body.to_s).to include("/logs?")
   end
 

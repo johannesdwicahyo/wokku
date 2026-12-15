@@ -13,6 +13,13 @@ module Organisms
       (app.dyno_allocations.map(&:process_type) + app.process_scales.map(&:process_type)).uniq
     end
 
+    # Open issues first seen in the current release or later (wokkud errors).
+    def new_issues_count
+      return 0 unless current_release
+
+      ErrorIssue.where(app_record: app, status: "open").since_release(current_release).count
+    end
+
     def databases? = app.app_databases.exists?
 
     def storage
