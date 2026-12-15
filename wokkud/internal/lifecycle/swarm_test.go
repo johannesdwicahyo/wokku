@@ -194,3 +194,30 @@ func TestSpecHashStableAcrossJobField(t *testing.T) {
 		t.Fatalf("Job=false must be omitted from marshal, got %s", b)
 	}
 }
+
+func TestFormatRolloutReason(t *testing.T) {
+	long := strings.Repeat("x", 400)
+	cases := []struct {
+		name  string
+		tasks []failedTask
+		want  string
+	}{
+		{"none", nil, ""},
+		{"unhealthy beats all", []failedTask{{ExitCode: 1, OOMKilled: true}, {Unhealthy: true, HealthOutput: "Health check exceeded timeout (5s)\n"}},
+			"the app's own health check failed: Health check exceeded timeout (5s) (the image's HEALTHCHECK)"},
+		{"oom beats exit", []failedTask{{ExitCode: 137, OOMKilled: true}}, "ran out of memory (killed at the memory limit)"},
+		{"exit code", []failedTask{{ExitCode: 3, Err: "task: non-zero exit (3)"}}, "exited with code 3"},
+		{"task err", []failedTask{{Err: "task: non-zero\nexit (1)"}}, "task: non-zero exit (1)"},
+		{"pull error", []failedTask{{Err: "No such image: x"}}, "No such image: x"},
+		{"benign message ignored", []failedTask{{Message: "started"}}, ""},
+	}
+	for _, c := range cases {
+		if got := formatRolloutReason(c.tasks); got != c.want {
+			t.Errorf("%s: got %q want %q", c.name, got, c.want)
+		}
+	}
+	got := formatRolloutReason([]failedTask{{Unhealthy: true, HealthOutput: long}})
+	if n := len([]rune(got)); n > 200 || strings.ContainsAny(got, "\n\r") {
+		t.Errorf("not capped/one-line: %d %q", n, got)
+	}
+}

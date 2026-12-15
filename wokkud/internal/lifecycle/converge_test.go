@@ -22,6 +22,11 @@ type fakeSwarm struct {
 	jobTasksHook func()                     // If set, called in JobTasks before returning (before jobTasksErr check)
 	entrypoints  map[string][]string        // image ref -> ENTRYPOINT; missing = inspect error
 	rollouts     map[string][]RolloutStatus // successive RolloutStatus answers per service; last repeats
+	reason       string                     // RolloutFailureReason answer
+}
+
+func (f *fakeSwarm) RolloutFailureReason(ctx context.Context, name string, since time.Time) string {
+	return f.reason
 }
 
 func (f *fakeSwarm) RolloutStatus(ctx context.Context, name string) (RolloutStatus, error) {
@@ -619,6 +624,30 @@ func TestConvergeFailsWhenSwarmRollsBack(t *testing.T) {
 	_, err := Converge(context.Background(), f, p)
 	if !errors.Is(err, ErrRolloutFailed) {
 		t.Fatalf("err = %v, want ErrRolloutFailed", err)
+	}
+}
+
+func rollbackErr(t *testing.T, reason string) error {
+	p := baseParams()
+	f := &fakeSwarm{live: liveFrom(p), reason: reason}
+	p.DeployID = "d2"
+	p.ImageRef = "127.0.0.1:5000/wokku/blog:d2"
+	now := time.Now()
+	f.rollouts = map[string][]RolloutStatus{"wokku-blog-web": {{State: "rollback_completed", StartedAt: now, Message: "rollback completed"}}}
+	_, err := Converge(context.Background(), f, p)
+	if !errors.Is(err, ErrRolloutFailed) {
+		t.Fatalf("err = %v, want ErrRolloutFailed", err)
+	}
+	return err
+}
+
+func TestRolloutFailureAppendsReason(t *testing.T) {
+	err := rollbackErr(t, "exited with code 1")
+	if !strings.HasSuffix(err.Error(), "rollback completed — reason: exited with code 1") {
+		t.Fatalf("err = %q", err)
+	}
+	if strings.Contains(rollbackErr(t, "").Error(), "reason:") {
+		t.Fatal("no reason must leave the message unchanged")
 	}
 }
 

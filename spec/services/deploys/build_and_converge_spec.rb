@@ -202,6 +202,34 @@ RSpec.describe Deploys::BuildAndConverge do
     end
   end
 
+  describe "rollout failure explanation" do
+    def fail_rollout!(message)
+      op = instance_double(LifecycleOp, kind: "stack.converge", error: message, error_code: "rollout_failed", result: {})
+      failed = ::Lifecycle::Ops::Failed.new(op)
+      allow(failed).to receive(:message).and_return(message)
+      allow(service).to receive(:wokkud_build).and_raise(failed)
+      allow(service).to receive(:refuse_ban_evasion!)
+      allow(service).to receive(:wokkud_build?).and_return(true)
+    end
+    let(:base) { "wokku-x-web: new version did not start; Swarm kept the previous version (rollback_completed): rollback completed (rollout_failed)" }
+
+    it "explains a failed HEALTHCHECK" do
+      fail_rollout!("#{base} — reason: the app's own health check failed: Health check exceeded timeout (5s) (the image's HEALTHCHECK)")
+      expect { service.call }.to raise_error(Deploys::BuildAndConverge::RolledBack,
+        /health check failed \(Health check exceeded timeout \(5s\) \(the image's HEALTHCHECK\)\).*longer --timeout\/--start-period/m)
+    end
+
+    it "suggests a bigger box on OOM" do
+      fail_rollout!("#{base} — reason: ran out of memory (killed at the memory limit)")
+      expect { service.call }.to raise_error(Deploys::BuildAndConverge::RolledBack, /ran out of memory.*bigger box size/m)
+    end
+
+    it "keeps the generic sentence without a reason" do
+      fail_rollout!(base)
+      expect { service.call }.to raise_error(Deploys::BuildAndConverge::RolledBack, /did not start, so the previous version is still running — check the app's logs/)
+    end
+  end
+
   describe "timeout budget" do
     it "does not start DEPLOY_TIMEOUT until the build is picked up" do
       allow(service).to receive(:wokkud_build?).and_return(true)
