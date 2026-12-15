@@ -15,6 +15,7 @@ module ApplicationHelper
   }}
   RUNTIME_SECTION_PATHS = ->(app) { {
     logs:     -> { Rails.application.routes.url_helpers.dashboard_app_logs_path(app) },
+    issues:   -> { Rails.application.routes.url_helpers.dashboard_app_error_issues_path(app) },
     metrics:  -> { Rails.application.routes.url_helpers.dashboard_app_metrics_path(app) },
     terminal: -> { Rails.application.routes.url_helpers.dashboard_app_terminal_path(app) },
     # scaling#show is a dead-end redirect shell (ScalingController#show

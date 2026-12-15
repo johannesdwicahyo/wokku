@@ -41,7 +41,16 @@ class Server < ApplicationRecord
 
   validates :name, presence: true, uniqueness: true
   validates :host, presence: true
+  validates :errors_host, uniqueness: true, allow_blank: true
+  # Pin the only-server default on enable so adding a server later can't strip it.
+  before_validation(if: -> { wokkud_errors_enabled? && errors_host.blank? }) { self.errors_host = errors_host_resolved }
+  validate :errors_host_resolvable, if: :wokkud_errors_enabled?
   validates :port, numericality: { only_integer: true, greater_than: 0 }
+
+  # The first/only server needs no explicit errors_host: it is errors.<canonical domain>.
+  def errors_host_resolved
+    errors_host.presence || ("errors.#{Wokku.config.canonical_domain}" if Server.where.not(id: id).none?)
+  end
 
   UUID_PATTERN = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
 
@@ -289,5 +298,9 @@ class Server < ApplicationRecord
   def ensure_ingest_token
     self.ingest_token ||= SecureRandom.hex(32)
     self.ingest_token_digest = Digest::SHA256.hexdigest(ingest_token) if ingest_token_changed? || ingest_token_digest.blank?
+  end
+
+  def errors_host_resolvable
+    errors.add(:errors_host, "is required when error collection is enabled") if errors_host_resolved.blank?
   end
 end

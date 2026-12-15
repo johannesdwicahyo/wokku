@@ -5,7 +5,7 @@
 # when Wokku.config.docs_api_group_intros gives none.
 - key: apps
   title: { en: "Apps and deploys", id: "Aplikasi dan deploy" }
-  tags: [apps, deploys, releases, config, ps, dynos, dyno_tiers, runs, logs, previews, buildpacks, checks, scheduled_tasks, storage, servers, templates, activities, incidents, alert_mutes, notifications, doctor, ai]
+  tags: [apps, deploys, releases, config, ps, dynos, dyno_tiers, runs, logs, previews, buildpacks, checks, scheduled_tasks, storage, servers, templates, activities, errors, incidents, alert_mutes, notifications, doctor, ai]
   intro: 'Create, configure, deploy, scale and roll back apps, plus logs, releases, one-off runs, scheduled tasks, previews, servers and templates. Send `Authorization: Bearer <token>` with every call (see [API authentication](/docs/api/authentication)). Example: `curl -H "Authorization: Bearer $WOKKU_TOKEN" https://<host>/api/v1/apps`'
 - key: addons
   title: { en: "Add-ons", id: "Add-on" }

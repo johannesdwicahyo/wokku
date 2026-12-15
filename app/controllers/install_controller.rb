@@ -9,6 +9,7 @@ class InstallController < ActionController::API
       control_url: request.base_url,
       wokkud_unit: read_deploy_file("wokkud.service"),
       logs_unit: read_deploy_file("wokkud-logs.service"),
+      errors_unit: read_deploy_file("wokkud-errors.service"),
       caddy_unit: read_deploy_file("wokku-caddy.service")
     )
     render plain: body, content_type: "text/x-shellscript"

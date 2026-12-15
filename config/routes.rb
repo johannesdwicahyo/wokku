@@ -94,6 +94,11 @@ Rails.application.routes.draw do
       resources :deploys, only: [ :show ], controller: "deploys"
       resource :logs, only: [ :show ], controller: "logs"
       resources :log_drains, only: [ :create, :destroy ], controller: "log_drains"
+      resources :error_issues, path: "issues", only: [ :index, :show, :update ], controller: "error_issues"
+      resource :error_settings, only: [ :update ], controller: "error_settings" do
+        post :rotate_key
+        delete :custom_dsn
+      end
       resource :metrics, only: [ :show ], controller: "metrics"
       # Per-app HTTP-request monitor (req-rate, p50/p95, error %) backed
       # by Vector-shipped RequestAggregate buckets. Distinct from the
@@ -318,6 +323,7 @@ Rails.application.routes.draw do
         resource :checks, only: [ :show, :update ], controller: "checks"
         resources :logs, only: [ :index ]
         resources :log_drains, only: [ :index, :create, :destroy ]
+        resources :issues, only: [ :index ], controller: "error_issues"
         resources :deploys, only: [ :index, :show, :create ] do
           collection do
             post :uploads, to: "deploy_uploads#create"
@@ -396,6 +402,7 @@ Rails.application.routes.draw do
         end
       end
       resources :incidents, only: [ :index, :show ]
+      resources :issues, only: [ :show, :update ], controller: "error_issues"
       resources :alert_mutes, only: [ :index, :create, :destroy ]
 
       post "ai/diagnose", to: "ai#diagnose"
@@ -443,6 +450,10 @@ Rails.application.routes.draw do
         post "logs/blocks", to: "log_blocks#create"
         get  "logs/config", to: "log_configs#show"
         post "logs/status", to: "log_statuses#create"
+        # wokkud errors unit: event batches, config (ETag/304), status.
+        post "errors/events", to: "error_events#create"
+        get  "errors/config", to: "error_configs#show"
+        post "errors/status", to: "error_statuses#create"
         get "apps/:name/env",  to: "app_envs#show", constraints: { name: /[a-z][a-z0-9-]{0,62}/ }
         post "cron_runs",      to: "cron_runs#create"
         post "storage_backup_runs", to: "storage_backup_runs#create"

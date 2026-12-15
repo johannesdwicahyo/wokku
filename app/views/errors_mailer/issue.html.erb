@@ -1,0 +1,24 @@
+<div class="wk-container">
+  <div class="wk-header">
+    <h1>// <%= @reason == "regressed" ? "error_regressed" : "error_new" %>()</h1>
+    <h2><%= @app.name %></h2>
+  </div>
+  <div class="wk-body">
+    <% @issues.each do |issue| %>
+      <div class="wk-label"><%= t(".error") %></div>
+      <div class="wk-value"><%= issue.title %></div>
+      <% if issue.culprit.present? %><p><code><%= issue.culprit %></code></p><% end %>
+      <p>
+        <% if issue.first_release %><%= t(".first_seen", version: issue.first_release.version) %> · <% end %>
+        <%= t(".count", count: issue.event_count) %>
+      </p>
+      <p>
+        <a href="<%= @links[issue.id][:issue] %>" class="wk-cta"><%= t(".view") %></a>
+      </p>
+      <p><a href="<%= @links[issue.id][:logs] %>"><%= t(".logs") %></a></p>
+      <hr class="wk-divider">
+    <% end %>
+    <p><a href="<%= @settings_url %>"><%= t(".turn_off") %></a></p>
+  </div>
+  <div class="wk-footer">Wokku</div>
+</div>

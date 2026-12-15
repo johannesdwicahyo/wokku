@@ -609,3 +609,81 @@ func (c *Client) PostLogsStatus(s LogsStatus) error {
 	_, err := c.post("/api/v1/agent/logs/status", s)
 	return err
 }
+
+// ErrorsConfig is the error-tracking settings payload (per-app DSN keys and limits).
+type ErrorsConfig struct {
+	Enabled bool              `json:"enabled"`
+	Apps    []ErrorsAppConfig `json:"apps"`
+}
+
+type ErrorsAppConfig struct {
+	AppID          string  `json:"app_id"`
+	ProjectID      int64   `json:"project_id"` // numeric DSN path segment
+	PublicKey      string  `json:"public_key"`
+	PerSecond      float64 `json:"per_second"`
+	Burst          int     `json:"burst"`
+	OverMonthlyCap bool    `json:"over_monthly_cap"`
+}
+
+type ErrorsStatus struct {
+	Accepted map[string]int            `json:"accepted"`
+	Dropped  map[string]map[string]int `json:"dropped"`
+}
+
+// PostErrorEvents sends one gzip NDJSON batch. Any 2xx is success; no retry
+// here — the errors unit owns it.
+func (c *Client) PostErrorEvents(gz []byte) (int, error) {
+	const path = "/api/v1/agent/errors/events"
+	req, err := http.NewRequest(http.MethodPost, c.baseURL+path, bytes.NewReader(gz))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Content-Type", "application/x-ndjson")
+	req.Header.Set("Content-Encoding", "gzip")
+	resp, err := c.uploadHTTP.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return resp.StatusCode, &httpError{path: path, status: resp.StatusCode}
+	}
+	return resp.StatusCode, nil
+}
+
+// GetErrorsConfig sends If-None-Match; 304 returns (nil, etag, false, nil).
+func (c *Client) GetErrorsConfig(etag string) (*ErrorsConfig, string, bool, error) {
+	const path = "/api/v1/agent/errors/config"
+	req, err := http.NewRequest(http.MethodGet, c.baseURL+path, nil)
+	if err != nil {
+		return nil, etag, false, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, etag, false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified {
+		return nil, etag, false, nil
+	}
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode >= 300 {
+		return nil, etag, false, &httpError{path: path, status: resp.StatusCode}
+	}
+	cfg := &ErrorsConfig{}
+	if err := json.Unmarshal(data, cfg); err != nil {
+		return nil, etag, false, err
+	}
+	return cfg, resp.Header.Get("ETag"), true, nil
+}
+
+func (c *Client) PostErrorsStatus(s ErrorsStatus) error {
+	_, err := c.post("/api/v1/agent/errors/status", s)
+	return err
+}

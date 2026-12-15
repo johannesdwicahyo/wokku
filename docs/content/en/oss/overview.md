@@ -80,6 +80,15 @@ The `web` service now mounts a `storage` volume at `/rails/storage`, where the c
 - **On the control plane:** uploaded log blocks live in `storage/logs` (`/rails/storage/logs` in the container, on the `storage` volume). `WOKKU_LOG_RETENTION_DAYS` sets how long they're kept (default 7). Set it in `/opt/wokku/.env`, then run `docker compose up -d`.
 - **Drains:** send an app's logs to an external service over HTTPS or syslog+TLS. Drains are free for every app. Each app can have up to 3, and internal or private addresses are refused. Put a credential in the drain's token field, not in the URL.
 
+## Error tracking
+
+Error tracking is built in and needs no extra setup beyond DNS. The installer adds the `wokkud-errors` unit on each server.
+
+- **DNS:** point the errors host at the server. The first server uses `errors.<WOKKU_CANONICAL_DOMAIN>`; for any other server, set its errors host by hand in the dashboard.
+- **Caps:** `WOKKU_ERRORS_MONTHLY_EVENTS` (default 50000), `WOKKU_ERRORS_PER_SECOND` (10), `WOKKU_ERRORS_BURST` (50), `WOKKU_ERRORS_RETENTION_DAYS` (30) and `WOKKU_ERRORS_EMAILS_PER_DAY` (10). Set them in `/opt/wokku/.env`, then run `docker compose up -d`.
+
+See [Error Tracking](/docs/errors).
+
 ## Per-team networks
 
 **Per-team networks.** New installs isolate each team on its own network. To switch an upgraded install: run `docker compose exec web bin/rails wokku:networks:reconverge`, set `WOKKU_NETWORK_LEGACY_ATTACH=0` in `.env`, `docker compose up -d`, then run the reconverge again.

@@ -1,0 +1,66 @@
+<%= render Organisms::AppTabsComponent.new(app: @app, active_tab: :runtime) do %>
+<%= render Organisms::AppRuntimeComponent.new(app: @app, active: :issues) do %>
+  <%= render "cap_banner" %>
+  <div class="border border-line bg-paper rounded-md overflow-hidden">
+    <div class="px-6 py-4 border-b border-line flex items-center justify-between gap-3 flex-wrap">
+      <div>
+        <h2 class="font-headline text-base font-bold text-ink"><%= t("error_issues.title") %></h2>
+        <p class="text-xs text-dim mt-1"><%= t("error_issues.subtitle") %></p>
+      </div>
+      <%= render "settings", app: @app %>
+    </div>
+
+    <% if !@ever_had_issues %>
+      <div class="p-6"><%= render "setup", dsn: @app.errors_dsn %></div>
+    <% else %>
+      <%= form_with url: dashboard_app_error_issues_path(@app), method: :get, local: true,
+                    class: "px-6 py-3 flex flex-wrap items-center gap-3 border-b border-line" do |f| %>
+        <%= f.select :status, %w[open resolved ignored all].map { |s| [ t("error_issues.status.#{s}"), s ] }, { selected: @status },
+              class: "py-1.5 px-2 bg-paper border border-dark-line rounded-md text-xs text-ink" %>
+        <%= f.select :since_release,
+              [ ([ t("error_issues.since.current", version: @current_release.version), "current" ] if @current_release),
+                [ t("error_issues.since.all"), "all" ] ].compact,
+              { selected: @since ? "current" : "all" },
+              class: "py-1.5 px-2 bg-paper border border-dark-line rounded-md text-xs text-ink" %>
+        <%= f.submit t("error_issues.filter"), class: Atoms::ButtonComponent.new(variant: :primary, size: :sm).classes %>
+      <% end %>
+
+      <% if @issues.empty? %>
+        <p class="px-6 py-4 text-xs text-dim"><%= t("error_issues.empty") %></p>
+      <% else %>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="text-left text-[11px] uppercase text-dim border-b border-line">
+                <th class="px-6 py-2"><%= t("error_issues.cols.title") %></th>
+                <th class="px-3 py-2"><%= t("error_issues.cols.last24h") %></th>
+                <th class="px-3 py-2"><%= t("error_issues.cols.total") %></th>
+                <th class="px-3 py-2"><%= t("error_issues.cols.first_release") %></th>
+                <th class="px-3 py-2"><%= t("error_issues.cols.last_seen") %></th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+              <% @issues.each do |issue| %>
+                <tr>
+                  <td class="px-6 py-3 max-w-md">
+                    <%= link_to issue.title.to_s.truncate(120), dashboard_app_error_issue_path(@app, issue), class: "font-medium text-ink hover:underline break-words" %>
+                    <p class="text-xs text-dim break-words"><%= issue.culprit.to_s.truncate(120) %></p>
+                  </td>
+                  <td class="px-3 py-3 tabular-nums"><%= @recent_counts[issue.id].to_i %></td>
+                  <td class="px-3 py-3 tabular-nums"><%= issue.event_count %></td>
+                  <td class="px-3 py-3"><%= issue.first_release ? "v#{issue.first_release.version}" : "—" %></td>
+                  <td class="px-3 py-3 text-xs text-dim"><%= issue.last_seen_at ? "#{time_ago_in_words(issue.last_seen_at)} ago" : "—" %></td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
+        </div>
+        <div class="px-6 py-3 flex gap-3 text-xs border-t border-line">
+          <% if @page > 1 %><%= link_to t("error_issues.prev"), dashboard_app_error_issues_path(@app, status: @status, since_release: (@since ? nil : "all"), page: @page - 1), class: "text-ink hover:underline" %><% end %>
+          <% if @has_next %><%= link_to t("error_issues.next"), dashboard_app_error_issues_path(@app, status: @status, since_release: (@since ? nil : "all"), page: @page + 1), class: "text-ink hover:underline" %><% end %>
+        </div>
+      <% end %>
+    <% end %>
+  </div>
+<% end %>
+<% end %>

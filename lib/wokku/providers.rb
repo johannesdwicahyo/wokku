@@ -39,7 +39,7 @@ module Wokku
     end
 
     attr_accessor :tls, :billing
-    attr_writer :plan_enforcer, :dns_provider, :backup_store, :canonical_domain, :owned_domains, :require_admin_2fa, :open_registration, :pricing, :resource_builder, :host_ssh_user, :control_plane_host, :openapi_path, :object_storage, :sidebar_extra_items, :addon_path_prefixes, :app_resource_sections, :object_storage_limits, :addons_index_sections, :apps_index_readouts, :apps_index_side_sections, :object_storage_pricing_note, :image_scans, :email_sign_in, :email_signup_guard, :turnstile_site_key, :turnstile_secret_key, :docs_api_group_intros, :docs_api_hidden_operations, :docs_extra_root, :admin_ui, :cable_identity, :server_terminal_allowed, :log_retention_days
+    attr_writer :plan_enforcer, :dns_provider, :backup_store, :canonical_domain, :owned_domains, :require_admin_2fa, :open_registration, :pricing, :resource_builder, :host_ssh_user, :control_plane_host, :openapi_path, :object_storage, :sidebar_extra_items, :addon_path_prefixes, :app_resource_sections, :object_storage_limits, :addons_index_sections, :apps_index_readouts, :apps_index_side_sections, :object_storage_pricing_note, :image_scans, :email_sign_in, :email_signup_guard, :turnstile_site_key, :turnstile_secret_key, :docs_api_group_intros, :docs_api_hidden_operations, :docs_extra_root, :admin_ui, :cable_identity, :server_terminal_allowed, :log_retention_days, :error_limits
 
     # The OpenAPI file GET /api/v1/openapi.yaml serves. Engine default: its
     # own derived contract; the cloud points it at the cloud superset.
@@ -254,6 +254,16 @@ module Wokku
     rescue StandardError => e
       Rails.logger.warn "log retention for #{app.respond_to?(:id) ? app.id : app.inspect}: #{e.class}: #{e.message}; using 7"
       7
+    end
+
+    ERROR_LIMIT_DEFAULTS = { monthly_events: 50_000, per_second: 10, burst: 50, retention_days: 30, emails_per_day: 10 }.freeze
+
+    # Caps for wokkud errors. `error_limits` is a callable (app -> partial hash)
+    # the managed host injects (plan-based); OSS reads WOKKU_ERRORS_<KEY> env.
+    def error_limits_for(app)
+      return ERROR_LIMIT_DEFAULTS.merge(@error_limits.call(app)) if @error_limits
+
+      ERROR_LIMIT_DEFAULTS.to_h { |k, v| [ k, Integer(ENV.fetch("WOKKU_ERRORS_#{k.to_s.upcase}", v)) ] }
     end
 
     def owned_domains

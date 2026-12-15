@@ -227,6 +227,7 @@ en:
       terminal: "Terminal"
       scaling: "Scaling"
       logs: "Logs"
+      issues: "Issues"
       domains: "Domains"
       checks: "Checks"
       security: "Security"

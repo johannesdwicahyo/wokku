@@ -80,6 +80,15 @@ Service `web` sekarang me-mount volume `storage` di `/rails/storage`, tempat con
 - **Di control plane:** blok log yang diunggah ada di `storage/logs` (`/rails/storage/logs` di dalam container, pada volume `storage`). `WOKKU_LOG_RETENTION_DAYS` mengatur berapa lama log disimpan (default 7). Atur di `/opt/wokku/.env`, lalu jalankan `docker compose up -d`.
 - **Drain:** kirim log app ke layanan eksternal lewat HTTPS atau syslog+TLS. Drain gratis untuk setiap app. Setiap app bisa punya maksimal 3 drain, dan alamat internal atau privat ditolak. Taruh kredensial di kolom token drain, bukan di URL.
 
+## Pelacakan error
+
+Pelacakan error sudah bawaan dan tidak butuh pengaturan tambahan selain DNS. Installer menambahkan unit `wokkud-errors` di setiap server.
+
+- **DNS:** arahkan host errors ke server. Server pertama memakai `errors.<WOKKU_CANONICAL_DOMAIN>`; untuk server lain, isi host errors-nya secara manual di dashboard.
+- **Batas:** `WOKKU_ERRORS_MONTHLY_EVENTS` (default 50000), `WOKKU_ERRORS_PER_SECOND` (10), `WOKKU_ERRORS_BURST` (50), `WOKKU_ERRORS_RETENTION_DAYS` (30), dan `WOKKU_ERRORS_EMAILS_PER_DAY` (10). Atur di `/opt/wokku/.env`, lalu jalankan `docker compose up -d`.
+
+Lihat [Pelacakan Error](/docs/errors).
+
 ## Jaringan per tim
 
 **Jaringan per tim.** Install baru memisahkan setiap tim di jaringannya sendiri. Untuk mengganti install yang sudah di-upgrade: jalankan `docker compose exec web bin/rails wokku:networks:reconverge`, set `WOKKU_NETWORK_LEGACY_ATTACH=0` di `.env`, jalankan `docker compose up -d`, lalu jalankan reconverge sekali lagi.

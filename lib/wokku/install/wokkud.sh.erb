@@ -182,7 +182,7 @@ mkdir -p /var/lib/wokku/logs
 chmod 700 /etc/wokku/caddy /etc/wokku/caddy/certs
 umask 077
 # Keep an operator's log cap / dir across a re-run; everything else is rewritten.
-KEEP_ENV=$(grep -E '^WOKKUD_LOGS_(CAP_BYTES|DIR)=' /etc/wokkud/env 2>/dev/null || true)
+KEEP_ENV=$(grep -E '^WOKKUD_(LOGS_(CAP_BYTES|DIR)|ERRORS_ADDR)=' /etc/wokkud/env 2>/dev/null || true)
 printf 'WOKKUD_URL=%s\nWOKKUD_TOKEN=%s\n' "${CONTROL_URL}" "${TOKEN}" > /etc/wokkud/env
 if [ -n "${KEEP_ENV}" ]; then printf '%s\n' "${KEEP_ENV}" >> /etc/wokkud/env; fi
 umask 022
@@ -193,6 +193,9 @@ cat > /etc/systemd/system/wokkud.service <<'WOKKU_UNIT'
 WOKKU_UNIT
 cat > /etc/systemd/system/wokkud-logs.service <<'WOKKU_UNIT'
 <%= logs_unit -%>
+WOKKU_UNIT
+cat > /etc/systemd/system/wokkud-errors.service <<'WOKKU_UNIT'
+<%= errors_unit -%>
 WOKKU_UNIT
 cat > /etc/systemd/system/wokku-caddy.service <<'WOKKU_UNIT'
 <%= caddy_unit -%>
@@ -207,6 +210,8 @@ systemctl enable wokkud >/dev/null 2>&1
 systemctl restart wokkud
 systemctl enable wokkud-logs >/dev/null 2>&1
 systemctl restart wokkud-logs
+systemctl enable wokkud-errors >/dev/null 2>&1
+systemctl restart wokkud-errors
 
 # Warm the build cache in the background, once: the first nixpacks build on
 # a fresh box downloads nixpkgs + the Node toolchain (~10 min on 1 vCPU). A

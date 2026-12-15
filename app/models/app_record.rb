@@ -42,6 +42,22 @@ class AppRecord < ApplicationRecord
     deploys.order(created_at: :desc).pick(:status).to_s.in?(%w[failed timed_out]) ? "deploy_failed" : "created"
   end
 
+  # Sentry-compatible DSN for wokkud errors; nil when the host isn't collecting.
+  def errors_dsn
+    host = server&.errors_host_resolved
+    return unless server&.wokkud_errors_enabled? && host.present?
+
+    "https://#{errors_public_key}@#{host}/#{errors_project_id}"
+  end
+
+  # 32 lowercase hex chars. Not SecureRandom.hex: several specs stub it to a
+  # constant, which would collide on the unique index.
+  def self.new_errors_key = SecureRandom.random_bytes(16).unpack1("H*")
+
+  def rotate_errors_key!
+    update!(errors_public_key: self.class.new_errors_key)
+  end
+
   # B6 W2: standard creates birth apps wokkud-native (no dokku shell, all
   # wokkud flags on). Flipped 2026-07-19 after the §4 creation smoke passed
   # on prod (w2-smoke: no dokku app ever, EnvVar-only env, wokkud build →
@@ -102,6 +118,8 @@ class AppRecord < ApplicationRecord
   # of rows. :destroy deleted them one by one (18k queries, 53 s → 504).
   has_many :logs, dependent: :delete_all
   has_many :log_blocks, dependent: :delete_all
+  has_many :error_issues, dependent: :delete_all
+  has_many :error_events, dependent: :delete_all
   has_many :log_drains, dependent: :destroy
   has_many :request_samples, dependent: :delete_all
   has_many :request_aggregates, dependent: :delete_all
@@ -164,6 +182,7 @@ class AppRecord < ApplicationRecord
   # AddBoxSizeAndEnabledSharedEnginesToAppRecords. Stays in sync with
   # dyno_tier going forward via PlanEnforceable (TBD in Phase 7 sweep).
   BOX_SIZES = %w[sleeping small medium large xlarge].freeze
+  before_create { self.errors_public_key ||= self.class.new_errors_key }
   validates :box_size, inclusion: { in: BOX_SIZES, message: "%{value} is not a box size (use one of: #{BOX_SIZES.join(", ")})" }, allow_nil: true
 
   # Bundle v2 — which of the 5 shared engines the box has attached.

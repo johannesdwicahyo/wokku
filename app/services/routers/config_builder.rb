@@ -30,7 +30,7 @@ module Routers
     private
 
     def apps_json
-      control_plane_entries + static_entries + app_entries
+      control_plane_entries + static_entries + errors_entries + app_entries
     end
 
     # Fixed hostname → local port on one host, for platform services that
@@ -51,6 +51,21 @@ module Routers
           "upstreams" => [ { "dial" => dial } ]
         }
       end
+    end
+
+    # wokkud errors ingest: the errors host proxies to the local `wokkud errors`
+    # unit. Absent (config bytes and version hash unchanged) unless the
+    # server's flag is on and a host resolves.
+    def errors_entries
+      host = @server.errors_host_resolved
+      return [] unless @server.wokkud_errors_enabled? && host.present?
+
+      [ {
+        "name" => "wokku-errors",
+        "container_port" => 0,
+        "domains" => [ { "hostname" => host, "tls" => Domain.new(hostname: host).managed_subdomain? ? "wildcard" : "on_demand" } ],
+        "upstreams" => [ { "dial" => ENV.fetch("WOKKUD_ERRORS_ADDR", "127.0.0.1:9781") } ]
+      } ]
     end
 
     # Self-host: the dashboard itself rides the same Caddy on 80/443 —

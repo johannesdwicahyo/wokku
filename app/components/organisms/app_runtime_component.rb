@@ -1,6 +1,6 @@
 module Organisms
   class AppRuntimeComponent < ApplicationComponent
-    SECTIONS = %i[logs terminal scaling].freeze
+    SECTIONS = %i[logs issues terminal scaling].freeze
 
     def initialize(app:, active: :logs)
       @app    = app

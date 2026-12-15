@@ -160,16 +160,26 @@ class Rack::Attack
     wokku_path(req).start_with?("/api/v1/agent/logs/")
   end
 
+  def self.agent_errors_path?(req)
+    wokku_path(req).start_with?("/api/v1/agent/errors/")
+  end
+
   # 10x one host's observed peak; bounds a single runaway agent. The logs
   # unit (same token) has its own bucket below, so a log-upload catch-up
   # can never 429 the agent's heartbeats and op claims.
   throttle("agent/token", limit: 600, period: 1.minute) do |req|
-    agent_token_digest(req) unless agent_logs_path?(req)
+    agent_token_digest(req) unless agent_logs_path?(req) || agent_errors_path?(req)
   end
 
   throttle("agent/logs", limit: 1200, period: 1.minute) do |req|
     digest = agent_logs_path?(req) && agent_token_digest(req)
     "logs:#{digest}" if digest
+  end
+
+  # Own bucket for the errors unit (same token): event batches can't 429 heartbeats.
+  throttle("agent/errors", limit: 1200, period: 1.minute) do |req|
+    digest = agent_errors_path?(req) && agent_token_digest(req)
+    "errors:#{digest}" if digest
   end
 
   # Tokens aren't validated here, so random 64-hex bearers would each get

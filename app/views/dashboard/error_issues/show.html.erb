@@ -1,0 +1,124 @@
+<%# Everything from @payload / @issue is untrusted text: ERB escaping only, never raw/html_safe. %>
+<% at = @event&.occurred_at || @issue.last_seen_at || Time.current %>
+<%= render Organisms::AppTabsComponent.new(app: @app, active_tab: :runtime) do %>
+<%= render Organisms::AppRuntimeComponent.new(app: @app, active: :issues) do %>
+  <%= render "cap_banner" %>
+  <p class="mb-3 text-xs"><%= link_to "← #{t("error_issues.back")}", dashboard_app_error_issues_path(@app), class: "text-dim hover:text-ink" %></p>
+
+  <div class="border border-line bg-paper rounded-md p-6 space-y-5">
+    <div class="flex items-start justify-between gap-3 flex-wrap">
+      <div class="min-w-0">
+        <h2 class="font-headline text-lg font-bold text-ink break-words"><%= @issue.title %></h2>
+        <p class="text-xs text-dim mt-1 break-words"><%= @issue.culprit %></p>
+        <p class="text-xs text-dim mt-1">
+          <%= t("error_issues.status.#{@issue.status}") %> ·
+          <%= @issue.event_count %> ·
+          <%= t("error_issues.first_seen") %>: <%= @issue.first_release ? "v#{@issue.first_release.version}" : "—" %>
+        </p>
+      </div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <%= link_to t("error_issues.view_logs"),
+              dashboard_app_logs_path(@app, since: (at - 2.minutes).utc.iso8601, until: (at + 2.minutes).utc.iso8601),
+              class: Atoms::ButtonComponent.new(variant: :secondary, size: :sm).classes %>
+        <% if @rollback_target && policy(@app).update? %>
+          <%= button_to t("error_issues.roll_back", version: @rollback_target.version),
+                rollback_dashboard_app_release_path(@app, @rollback_target), method: :post,
+                form: { data: { turbo_confirm: t("error_issues.confirm_roll_back", version: @rollback_target.version) } },
+                class: "text-xs font-medium text-danger border border-line rounded-md px-2.5 py-1.5 hover:bg-bg-deep cursor-pointer" %>
+        <% end %>
+        <% if policy(@issue).update? %>
+          <% if @issue.open? %>
+            <%= button_to t("error_issues.resolve"), dashboard_app_error_issue_path(@app, @issue), method: :patch, params: { status: "resolved" },
+                  class: "text-xs font-medium text-ink border border-line rounded-md px-2.5 py-1.5 hover:bg-bg-deep cursor-pointer" %>
+            <%= button_to t("error_issues.ignore"), dashboard_app_error_issue_path(@app, @issue), method: :patch, params: { status: "ignored" },
+                  class: "text-xs font-medium text-ink border border-line rounded-md px-2.5 py-1.5 hover:bg-bg-deep cursor-pointer" %>
+          <% else %>
+            <%= button_to t("error_issues.reopen"), dashboard_app_error_issue_path(@app, @issue), method: :patch, params: { status: "open" },
+                  class: "text-xs font-medium text-ink border border-line rounded-md px-2.5 py-1.5 hover:bg-bg-deep cursor-pointer" %>
+          <% end %>
+        <% end %>
+        <%= render "settings", app: @app %>
+      </div>
+    </div>
+
+    <div>
+      <h3 class="text-xs font-semibold text-dim uppercase mb-2"><%= t("error_issues.last_14_days") %></h3>
+      <div class="flex items-end gap-1 h-12" aria-hidden="true">
+        <% max = [ @days.values.max.to_i, 1 ].max %>
+        <% 14.times do |i| %>
+          <% day = Date.current - (13 - i) %>
+          <div class="flex-1 bg-live rounded-sm" title="<%= day %>: <%= @days[day].to_i %>" style="height: <%= (@days[day].to_i * 100.0 / max).round %>%; min-height: 2px"></div>
+        <% end %>
+      </div>
+      <p class="sr-only"><%= @days.sort.map { |d, c| "#{d}: #{c}" }.join(", ") %></p>
+    </div>
+
+    <% if @events.size > 1 %>
+      <div>
+        <h3 class="text-xs font-semibold text-dim uppercase mb-2"><%= t("error_issues.samples") %></h3>
+        <div class="flex flex-wrap gap-1">
+          <% @events.each do |e| %>
+            <%= link_to l(e.occurred_at, format: :short), dashboard_app_error_issue_path(@app, @issue, event: e.id),
+                  class: "text-[11px] px-2 py-1 rounded-md border border-line #{e.id == @event&.id ? 'bg-ink text-bg' : 'text-dim hover:bg-bg-deep'}" %>
+          <% end %>
+        </div>
+      </div>
+    <% end %>
+
+    <div>
+      <h3 class="text-xs font-semibold text-dim uppercase mb-2"><%= t("error_issues.stack_trace") %></h3>
+      <% exceptions = error_exceptions(@payload) %>
+      <% if exceptions.all? { |x| x[:frames].empty? } %>
+        <p class="text-xs text-dim"><%= t("error_issues.no_stack_trace") %></p>
+      <% end %>
+      <% exceptions.each do |ex| %>
+        <p class="text-sm font-medium text-ink break-words"><%= ex[:type] %>: <%= ex[:value] %></p>
+        <div class="mt-2 space-y-1">
+          <% ex[:frames].first(100).each do |frame| %>
+            <% in_app = frame["in_app"] == true %>
+            <details class="border border-line rounded-md" <%= "open" if in_app %>>
+              <summary class="px-3 py-1.5 text-xs cursor-pointer <%= in_app ? 'text-ink font-medium' : 'text-dim' %> break-words">
+                <%= error_frame_location(frame) %> <span class="text-dim">in <%= frame["function"] %></span>
+                <% if in_app %><span class="ml-1 text-[10px] uppercase text-live"><%= t("error_issues.in_app") %></span><% end %>
+              </summary>
+              <pre class="px-3 py-2 text-xs bg-bg-deep overflow-x-auto"><% error_list(frame["pre_context"]).each do |l| %><%= l %>
+<% end %><span class="font-bold"><%= frame["context_line"] %></span>
+<% error_list(frame["post_context"]).each do |l| %><%= l %>
+<% end %></pre>
+            </details>
+          <% end %>
+        </div>
+      <% end %>
+    </div>
+
+    <% request = error_hash(@payload["request"]) %>
+    <% if request.any? %>
+      <div>
+        <h3 class="text-xs font-semibold text-dim uppercase mb-2"><%= t("error_issues.request") %></h3>
+        <p class="text-xs text-ink break-all"><%= request["method"] %> <%= request["url"] %></p>
+        <dl class="mt-1 text-xs">
+          <% error_pairs(request["headers"]).each do |k, v| %>
+            <div class="flex gap-2"><dt class="text-dim"><%= k %></dt><dd class="text-ink break-all"><%= v %></dd></div>
+          <% end %>
+        </dl>
+      </div>
+    <% end %>
+
+    <% if error_hash(@payload["tags"]).any? %>
+      <div>
+        <h3 class="text-xs font-semibold text-dim uppercase mb-2"><%= t("error_issues.tags") %></h3>
+        <dl class="text-xs">
+          <% error_pairs(@payload["tags"]).each do |k, v| %>
+            <div class="flex gap-2"><dt class="text-dim"><%= k %></dt><dd class="text-ink break-all"><%= v %></dd></div>
+          <% end %>
+        </dl>
+      </div>
+    <% end %>
+
+    <p class="text-xs text-dim">
+      <%= t("error_issues.environment") %>: <%= @payload["environment"] %> ·
+      <%= t("error_issues.release") %>: <%= @payload["release"] %>
+    </p>
+  </div>
+<% end %>
+<% end %>

@@ -1,0 +1,68 @@
+id:
+  errors_mailer:
+    subject:
+      new: "[Wokku] Error baru di %{app}: %{title}"
+      many: "[Wokku] %{count} error baru di %{app}"
+      regressed: "[Wokku] Error muncul lagi di %{app}: %{title}"
+    issue:
+      error: "Error"
+      first_seen: "Pertama terlihat di rilis v%{version}"
+      count:
+        other: "%{count} kejadian"
+      view: "Lihat error"
+      logs: "Log di sekitar error ini"
+      turn_off: "Matikan email error untuk aplikasi ini"
+  error_issues:
+    title: "Error"
+    subtitle: "Error yang dilaporkan aplikasimu, dikelompokkan. Hanya timmu yang bisa melihat ini."
+    badge:
+      other: "%{count} masalah baru sejak rilis v%{version}"
+    empty: "Tidak ada masalah yang cocok dengan filter ini."
+    status: { open: "Terbuka", resolved: "Selesai", ignored: "Diabaikan", all: "Semua" }
+    since: { all: "Semua rilis", current: "Sejak v%{version}" }
+    filter: "Filter"
+    cols: { title: "Error", last24h: "24j", total: "Total", first_release: "Pertama di", last_seen: "Terakhir" }
+    over_cap: "Melebihi batas %{limit} error bulan ini; %{count} error tidak dicatat."
+    prev: "Sebelumnya"
+    next: "Berikutnya"
+    back: "Semua masalah"
+    resolve: "Selesaikan"
+    ignore: "Abaikan"
+    reopen: "Buka lagi"
+    view_logs: "Lihat log"
+    roll_back: "Rollback ke v%{version}"
+    confirm_roll_back: "Rollback ke v%{version}?"
+    stack_trace: "Stack trace"
+    no_stack_trace: "Tidak ada stack trace pada sampel ini."
+    request: "Request"
+    tags: "Tag"
+    environment: "Environment"
+    release: "Rilis"
+    samples: "Sampel"
+    last_14_days: "14 hari terakhir"
+    first_seen: "Pertama terlihat"
+    in_app: "kodemu"
+    settings:
+      title: "Pengaturan error"
+      email: "Kirim email saat ada error baru"
+      email_on: "Email aktif"
+      email_off: "Email mati"
+      turn_on: "Aktifkan"
+      turn_off: "Matikan"
+      rotate: "Ganti kunci"
+      confirm_rotate: "Ganti kunci error? Aplikasi yang memakai DSN lama berhenti melapor sampai di-deploy ulang."
+      rotated: "Kunci diganti. Deploy ulang untuk memakai DSN baru."
+      use_wokku: "Pakai error Wokku"
+      confirm_use_wokku: "Hapus SENTRY_DSN milikmu agar aplikasi ini melapor ke Wokku?"
+      use_wokku_done: "SENTRY_DSN dihapus. Deploy ulang untuk menerapkan."
+      use_wokku_hint: "Aplikasi ini punya SENTRY_DSN sendiri, jadi error dikirim ke sana. Deploy ulang menerapkan perubahan."
+      email_saved: "Pengaturan email error disimpan."
+    setup:
+      title: "Kumpulkan error"
+      intro: "Tambahkan sentry-ruby (atau @sentry/node) lalu deploy ulang. SENTRY_DSN sudah terpasang."
+      dsn: "DSN"
+      no_dsn: "Pengumpulan error belum aktif di host aplikasi ini."
+      rails: "Rails"
+      ruby: "Ruby biasa"
+      express: "Express"
+      nextjs: "Next.js (hanya server)"

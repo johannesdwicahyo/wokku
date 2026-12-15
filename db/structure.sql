@@ -221,8 +221,32 @@ CREATE TABLE public.app_records (
     github_installation_id bigint,
     storage_mounts_ignored jsonb DEFAULT '[]'::jsonb NOT NULL,
     storage_mount_sources jsonb DEFAULT '{}'::jsonb NOT NULL,
-    volumes_checked_image character varying
+    volumes_checked_image character varying,
+    errors_public_key character varying(32),
+    errors_month character varying(7),
+    errors_monthly_count integer DEFAULT 0 NOT NULL,
+    errors_email_enabled boolean DEFAULT true NOT NULL,
+    errors_project_id bigint NOT NULL
 );
+
+
+--
+-- Name: app_records_errors_project_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.app_records_errors_project_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: app_records_errors_project_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.app_records_errors_project_id_seq OWNED BY public.app_records.errors_project_id;
 
 
 --
@@ -740,6 +764,59 @@ CREATE TABLE public.lifecycle_ops (
 
 
 --
+-- Name: error_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.error_events (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    error_issue_id uuid NOT NULL,
+    app_record_id uuid NOT NULL,
+    event_id character varying(32) NOT NULL,
+    occurred_at timestamp(6) without time zone NOT NULL,
+    received_at timestamp(6) without time zone NOT NULL,
+    release character varying,
+    payload bytea,
+    "first" boolean DEFAULT false NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
+-- Name: error_issue_days; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.error_issue_days (
+    error_issue_id uuid NOT NULL,
+    day date NOT NULL,
+    count integer DEFAULT 0 NOT NULL
+);
+
+
+--
+-- Name: error_issues; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.error_issues (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    app_record_id uuid NOT NULL,
+    fingerprint character varying NOT NULL,
+    title character varying(500),
+    culprit character varying(500),
+    level character varying,
+    status character varying DEFAULT 'open'::character varying NOT NULL,
+    resolved_at timestamp(6) without time zone,
+    regressed_at timestamp(6) without time zone,
+    first_seen_at timestamp(6) without time zone,
+    last_seen_at timestamp(6) without time zone,
+    event_count bigint DEFAULT 0 NOT NULL,
+    first_release_id uuid,
+    last_notified_at timestamp(6) without time zone,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
 -- Name: log_blocks; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1157,7 +1234,11 @@ CREATE TABLE public.servers (
     ingest_token_digest character varying,
     wokkud_logs_enabled boolean DEFAULT false NOT NULL,
     logs_status jsonb,
-    logs_status_at timestamp(6) without time zone
+    logs_status_at timestamp(6) without time zone,
+    wokkud_errors_enabled boolean DEFAULT false NOT NULL,
+    errors_host character varying,
+    errors_status jsonb,
+    errors_status_at timestamp(6) without time zone
 );
 
 
@@ -1867,6 +1948,13 @@ CREATE TABLE public.wildcard_certificates (
 
 
 --
+-- Name: app_records errors_project_id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.app_records ALTER COLUMN errors_project_id SET DEFAULT nextval('public.app_records_errors_project_id_seq'::regclass);
+
+
+--
 -- Name: leads id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -2211,6 +2299,22 @@ ALTER TABLE ONLY public.leads
 
 ALTER TABLE ONLY public.lifecycle_ops
     ADD CONSTRAINT lifecycle_ops_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: error_events error_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.error_events
+    ADD CONSTRAINT error_events_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: error_issues error_issues_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.error_issues
+    ADD CONSTRAINT error_issues_pkey PRIMARY KEY (id);
 
 
 --
@@ -2809,6 +2913,20 @@ CREATE INDEX index_app_databases_on_database_service_id ON public.app_databases 
 
 
 --
+-- Name: index_app_records_on_errors_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_app_records_on_errors_project_id ON public.app_records USING btree (errors_project_id);
+
+
+--
+-- Name: index_app_records_on_errors_public_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_app_records_on_errors_public_key ON public.app_records USING btree (errors_public_key);
+
+
+--
 -- Name: index_app_records_on_box_size; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3387,6 +3505,41 @@ CREATE INDEX index_lifecycle_ops_on_server_id ON public.lifecycle_ops USING btre
 --
 
 CREATE UNIQUE INDEX index_lifecycle_ops_one_live_per_app ON public.lifecycle_ops USING btree (app_record_id) WHERE (status = ANY (ARRAY[0, 1]));
+
+
+--
+-- Name: index_error_events_on_app_record_id_and_event_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_error_events_on_app_record_id_and_event_id ON public.error_events USING btree (app_record_id, event_id);
+
+
+--
+-- Name: index_error_events_on_error_issue_id_and_occurred_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_error_events_on_error_issue_id_and_occurred_at ON public.error_events USING btree (error_issue_id, occurred_at DESC);
+
+
+--
+-- Name: index_error_issue_days_on_error_issue_id_and_day; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_error_issue_days_on_error_issue_id_and_day ON public.error_issue_days USING btree (error_issue_id, day);
+
+
+--
+-- Name: index_error_issues_on_app_record_id_and_fingerprint; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_error_issues_on_app_record_id_and_fingerprint ON public.error_issues USING btree (app_record_id, fingerprint);
+
+
+--
+-- Name: index_error_issues_on_app_record_id_and_status_and_last_seen_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_error_issues_on_app_record_id_and_status_and_last_seen_at ON public.error_issues USING btree (app_record_id, status, last_seen_at DESC);
 
 
 --
@@ -4164,6 +4317,46 @@ CREATE TRIGGER activities_no_truncate BEFORE TRUNCATE ON public.activities FOR E
 --
 
 CREATE TRIGGER activities_no_update BEFORE UPDATE ON public.activities FOR EACH ROW EXECUTE FUNCTION public.wokku_block_activity_mutation();
+
+
+--
+-- Name: error_events fk_rails_error_events_app; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.error_events
+    ADD CONSTRAINT fk_rails_error_events_app FOREIGN KEY (app_record_id) REFERENCES public.app_records(id) ON DELETE CASCADE;
+
+
+--
+-- Name: error_events fk_rails_error_events_issue; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.error_events
+    ADD CONSTRAINT fk_rails_error_events_issue FOREIGN KEY (error_issue_id) REFERENCES public.error_issues(id) ON DELETE CASCADE;
+
+
+--
+-- Name: error_issue_days fk_rails_error_issue_days_issue; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.error_issue_days
+    ADD CONSTRAINT fk_rails_error_issue_days_issue FOREIGN KEY (error_issue_id) REFERENCES public.error_issues(id) ON DELETE CASCADE;
+
+
+--
+-- Name: error_issues fk_rails_error_issues_app; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.error_issues
+    ADD CONSTRAINT fk_rails_error_issues_app FOREIGN KEY (app_record_id) REFERENCES public.app_records(id) ON DELETE CASCADE;
+
+
+--
+-- Name: error_issues fk_rails_error_issues_release; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.error_issues
+    ADD CONSTRAINT fk_rails_error_issues_release FOREIGN KEY (first_release_id) REFERENCES public.releases(id) ON DELETE SET NULL;
 
 
 --
@@ -5013,6 +5206,9 @@ ALTER TABLE ONLY public.dyno_allocations
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261216000003'),
+('20261216000002'),
+('20261216000001'),
 ('20261215000001'),
 ('20261212000003'),
 ('20261212000002'),

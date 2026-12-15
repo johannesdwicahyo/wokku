@@ -1,0 +1,24 @@
+<%# Header menu: email toggle, rotate key, drop a custom SENTRY_DSN. Members and above only. %>
+<% if policy(@app).update? %>
+  <details class="relative">
+    <summary class="inline-flex items-center px-2.5 py-1.5 text-xs font-medium text-ink-soft border border-line rounded-md bg-paper hover:bg-bg-deep cursor-pointer list-none"><%= t("error_issues.settings.title") %></summary>
+    <div class="absolute right-0 z-10 mt-1 w-72 border border-line bg-paper rounded-md p-3 space-y-3 shadow-brutal-sm">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs text-ink"><%= t("error_issues.settings.email") %></span>
+        <%= button_to (app.errors_email_enabled ? t("error_issues.settings.turn_off") : t("error_issues.settings.turn_on")),
+              dashboard_app_error_settings_path(app), method: :patch,
+              params: { errors_email_enabled: app.errors_email_enabled ? "0" : "1" },
+              class: "text-xs font-medium text-ink border border-line rounded-md px-2.5 py-1 hover:bg-bg-deep cursor-pointer" %>
+      </div>
+      <%= button_to t("error_issues.settings.rotate"), rotate_key_dashboard_app_error_settings_path(app), method: :post,
+            form: { data: { turbo_confirm: t("error_issues.settings.confirm_rotate") } },
+            class: "text-xs font-medium text-danger border border-line rounded-md px-2.5 py-1 hover:bg-bg-deep cursor-pointer" %>
+      <% if app.env_vars.exists?(key: "SENTRY_DSN") %>
+        <p class="text-xs text-dim"><%= t("error_issues.settings.use_wokku_hint") %></p>
+        <%= button_to t("error_issues.settings.use_wokku"), custom_dsn_dashboard_app_error_settings_path(app), method: :delete,
+              form: { data: { turbo_confirm: t("error_issues.settings.confirm_use_wokku") } },
+              class: "text-xs font-medium text-ink border border-line rounded-md px-2.5 py-1 hover:bg-bg-deep cursor-pointer" %>
+      <% end %>
+    </div>
+  </details>
+<% end %>
