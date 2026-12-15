@@ -55,6 +55,29 @@ RSpec.describe ErrorIssue do
     end
   end
 
+  describe "status changes" do
+    let(:issue) { create(:error_issue) }
+
+    it "resolve! stamps resolved_at once; reopen! clears it; ignore! only sets status" do
+      issue.resolve!
+      first = issue.reload.resolved_at
+      expect(issue).to be_resolved
+      travel(1.hour) { issue.resolve! }
+      expect(issue.reload.resolved_at).to eq(first)
+      issue.reopen!
+      expect(issue.reload).to have_attributes(status: "open", resolved_at: nil)
+      issue.ignore!
+      expect(issue.reload).to be_ignored
+    end
+
+    it "change_status! maps a status name to its transition" do
+      issue.change_status!("resolved")
+      expect(issue.reload.resolved_at).to be_present
+      issue.change_status!("open")
+      expect(issue.reload.resolved_at).to be_nil
+    end
+  end
+
   describe ErrorEvent do
     it "round-trips gzip JSON" do
       bytes = described_class.encode("a" => [ 1, 2 ])

@@ -209,6 +209,18 @@ RSpec.describe "Dashboard::ErrorIssues", type: :request do
       expect(issue.reload).to be_ignored
     end
 
+    it "sets resolved_at so a later event regresses the issue" do
+      patch "#{base}/issues/#{issue.id}", params: { status: "resolved" }
+      expect(issue.reload.resolved_at).to be_present
+      later = { "event_id" => "f" * 32, "level" => "error", "message" => "again" }
+      allow(Errors::Fingerprint).to receive(:for).and_return(issue.fingerprint)
+      line = { "app_id" => app_record.id, "received_at" => 1.minute.from_now.iso8601(6), "event" => later }
+      expect { Errors::Ingest.call(server: app_record.server, lines: [ line ]) }
+        .to have_enqueued_job(Errors::NotifyJob).with([ issue.id ], "regressed")
+      expect(issue.reload).to be_open
+      expect(issue.regressed_at).to be_present
+    end
+
     it "rejects unknown statuses" do
       patch "#{base}/issues/#{issue.id}", params: { status: "bogus" }
       expect(issue.reload).to be_open

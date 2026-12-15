@@ -104,6 +104,15 @@ RSpec.describe "API v1 error issues", type: :request do
       expect(issue.resolved_at).to be_nil
     end
 
+    it "keeps the first resolved_at when resolved twice" do
+      patch "/api/v1/issues/#{issue.id}", params: { status: "resolved" }, headers: headers
+      first = issue.reload.resolved_at
+      travel 1.hour do
+        patch "/api/v1/issues/#{issue.id}", params: { status: "resolved" }, headers: headers
+      end
+      expect(issue.reload.resolved_at).to eq(first)
+    end
+
     it "ignores" do
       patch "/api/v1/issues/#{issue.id}", params: { status: "ignored" }, headers: headers
       expect(issue.reload).to be_ignored

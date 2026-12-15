@@ -47,7 +47,7 @@ module Dashboard
       authorize ErrorIssue.new(app_record: @app), :update?
       @issue = @app.error_issues.find(params[:id])
       status = params[:status].to_s
-      @issue.update!(status: status) if ErrorIssue.statuses.key?(status)
+      @issue.change_status!(status) if ErrorIssue.statuses.key?(status)
       redirect_back_or_to dashboard_app_error_issues_path(@app)
     end
 

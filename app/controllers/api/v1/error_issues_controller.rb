@@ -35,7 +35,7 @@ module Api
         status = params[:status].to_s
         return invalid_status unless ErrorIssue.statuses.key?(status)
 
-        issue.update!(status: status, resolved_at: (Time.current if status == "resolved"))
+        issue.change_status!(status)
         render json: payload(issue, recent_count(issue))
       end
 
