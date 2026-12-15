@@ -16,9 +16,10 @@ module Errors
 
     def call
       app_ids = @server.app_records.where(id: @lines.map { |l| l["app_id"] }).pluck(:id).to_set
-      stored = @lines.count { |l| app_ids.include?(l["app_id"]) && store(l) }
+      @lines.count { |l| app_ids.include?(l["app_id"]) && store(l) }
+    ensure
+      # Committed issues still notify even if a later line raised.
       @notify.each { |reason, ids| Errors::NotifyJob.perform_later(ids.uniq, reason) }
-      stored
     end
 
     private
@@ -27,17 +28,20 @@ module Errors
       event = line["event"]
       return false unless event.is_a?(Hash) && event["event_id"].present?
 
-      received = Time.zone.parse(line["received_at"].to_s) || Time.current
+      received = parse_time(line["received_at"]) || Time.current
       occurred = occurred_at(event) || received
-      ErrorIssue.transaction do
+      pending = Hash.new { |h, k| h[k] = [] }
+      ok = ErrorIssue.transaction do
         issue, created = find_or_create_issue(line["app_id"], event, occurred)
         issue.lock!
         next false unless insert_event(issue, event, occurred, received)
 
-        bump(issue, event, occurred, received, created)
+        bump(issue, event, occurred, received, created, pending)
         prune(issue)
         true
       end
+      pending.each { |reason, ids| @notify[reason].concat(ids) } if ok
+      ok
     end
 
     def find_or_create_issue(app_id, event, occurred)
@@ -62,15 +66,15 @@ module Errors
       false
     end
 
-    def bump(issue, event, occurred, received, created)
+    def bump(issue, event, occurred, received, created, pending)
       ErrorIssue.update_counters(issue.id, event_count: 1)
       issue.last_seen_at = [ issue.last_seen_at, occurred ].compact.max
       issue.level = event["level"] if event["level"]
       if issue.resolved? && issue.resolved_at && received > issue.resolved_at
         issue.assign_attributes(status: "open", regressed_at: received)
-        @notify["regressed"] << issue.id
+        pending["regressed"] << issue.id
       elsif created
-        @notify["new"] << issue.id
+        pending["new"] << issue.id
       end
       issue.save!
       ErrorIssue.connection.exec_update(
@@ -80,13 +84,16 @@ module Errors
       )
     end
 
+    # Pruned rows keep their event_id as a dedupe key; only the payload goes.
     def prune(issue)
-      keep = issue.error_events.where(first: false).order(occurred_at: :desc, created_at: :desc).limit(KEEP_SAMPLES).select(:id)
-      issue.error_events.where(first: false).where.not(id: keep).delete_all
+      samples = issue.error_events.where(first: false).where.not(payload: nil)
+      keep = samples.order(occurred_at: :desc, created_at: :desc).limit(KEEP_SAMPLES).select(:id)
+      samples.where.not(id: keep).update_all(payload: nil)
     end
 
-    def occurred_at(event)
-      ts = event["timestamp"]
+    def occurred_at(event) = parse_time(event["timestamp"])
+
+    def parse_time(ts)
       case ts
       when Numeric then Time.zone.at(ts)
       when String then Time.zone.parse(ts)

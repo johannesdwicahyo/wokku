@@ -42,9 +42,37 @@ RSpec.describe Errors::Ingest do
     ingest(*lines)
     issue = ErrorIssue.sole
     expect(issue.event_count).to eq(15)
-    expect(issue.error_events.count).to eq(11)
+    expect(issue.error_events.count).to eq(15)
+    expect(issue.error_events.where.not(payload: nil).count).to eq(11)
     expect(issue.error_events.find_by(first: true).event_id).to eq(hexid(1))
-    expect(issue.error_events.where(first: false).pluck(:event_id)).to match_array((6..15).map { |i| hexid(i) })
+    expect(issue.error_events.where(first: false).where.not(payload: nil).pluck(:event_id)).to match_array((6..15).map { |i| hexid(i) })
+    expect(issue.payload_sample).to be_a(Hash)
+  end
+
+  it "does not double-count a re-posted batch whose samples were pruned" do
+    lines = (1..15).map { |i| line(ev(hexid(i), "timestamp" => (now + i).iso8601(6)), received_at: now + i) }
+    ingest(*lines)
+    expect(ingest(*lines)).to eq(0)
+    issue = ErrorIssue.sole
+    expect(issue.event_count).to eq(15)
+    expect(issue.error_issue_days.sole.count).to eq(15)
+    expect(issue.error_events.count).to eq(15)
+    expect(issue.error_events.where.not(payload: nil).count).to eq(11)
+  end
+
+  it "stores a line with an unparseable received_at using the current time" do
+    expect(ingest(line(ev(hexid(1)).except("timestamp"), received_at: now).merge("received_at" => "2026-99-99"))).to eq(1)
+    expect(ErrorEvent.sole.received_at).to be_within(1.minute).of(Time.current)
+  end
+
+  it "still enqueues notifications for committed issues when a later line raises" do
+    other = ev(hexid(2), "exception" => { "values" => [ { "type" => "Other", "value" => "x" } ] })
+    allow(Errors::Fingerprint).to receive(:for).and_wrap_original do |m, e|
+      raise "boom" if e["event_id"] == hexid(2)
+      m.call(e)
+    end
+    expect { ingest(line(ev(hexid(1))), line(other)) }.to raise_error("boom")
+    expect(Errors::NotifyJob).to have_been_enqueued.with([ ErrorIssue.sole.id ], "new")
   end
 
   it "stores the payload exactly as received" do

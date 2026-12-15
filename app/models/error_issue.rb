@@ -16,6 +16,6 @@ class ErrorIssue < ApplicationRecord
   }
 
   def payload_sample
-    error_events.order(occurred_at: :desc).first&.payload_hash
+    error_events.where.not(payload: nil).order(occurred_at: :desc).first&.payload_hash
   end
 end
