@@ -14,7 +14,7 @@ module Errors
         apps: @server.app_records.order(:name, :id).map do |app|
           limits = Wokku.config.error_limits_for(app)
           count = app.errors_month == month ? app.errors_monthly_count : 0
-          { app_id: app.id, public_key: app.errors_public_key, per_second: limits[:per_second], burst: limits[:burst],
+          { app_id: app.id, project_id: app.errors_project_id, public_key: app.errors_public_key, per_second: limits[:per_second], burst: limits[:burst],
             over_monthly_cap: count >= limits[:monthly_events] }
         end
       }

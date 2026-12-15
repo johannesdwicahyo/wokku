@@ -8,8 +8,15 @@ RSpec.describe AppRecord, "errors" do
     expect(app.errors_public_key).to match(/\A\h{32}\z/)
   end
 
-  it "builds the DSN" do
-    expect(app.errors_dsn).to eq("https://#{app.errors_public_key}@errors.example.com/#{app.id}")
+  it "builds the DSN with the numeric project id (@sentry/node rejects non-numeric ones)" do
+    expect(app.errors_dsn).to eq("https://#{app.errors_public_key}@errors.example.com/#{app.errors_project_id}")
+    expect(app.errors_dsn).to match(%r{/\d+\z})
+  end
+
+  it "assigns each app a distinct project id from the sequence" do
+    other = create(:app_record, server: server)
+    expect(app.reload.errors_project_id).to be_a(Integer)
+    expect(other.reload.errors_project_id).not_to eq(app.errors_project_id)
   end
 
   it "has no DSN when the server flag is off" do

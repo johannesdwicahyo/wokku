@@ -225,8 +225,28 @@ CREATE TABLE public.app_records (
     errors_public_key character varying(32),
     errors_month character varying(7),
     errors_monthly_count integer DEFAULT 0 NOT NULL,
-    errors_email_enabled boolean DEFAULT true NOT NULL
+    errors_email_enabled boolean DEFAULT true NOT NULL,
+    errors_project_id bigint NOT NULL
 );
+
+
+--
+-- Name: app_records_errors_project_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.app_records_errors_project_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: app_records_errors_project_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.app_records_errors_project_id_seq OWNED BY public.app_records.errors_project_id;
 
 
 --
@@ -1928,6 +1948,13 @@ CREATE TABLE public.wildcard_certificates (
 
 
 --
+-- Name: app_records errors_project_id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.app_records ALTER COLUMN errors_project_id SET DEFAULT nextval('public.app_records_errors_project_id_seq'::regclass);
+
+
+--
 -- Name: leads id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -2883,6 +2910,13 @@ CREATE INDEX index_app_databases_on_app_record_id ON public.app_databases USING 
 --
 
 CREATE INDEX index_app_databases_on_database_service_id ON public.app_databases USING btree (database_service_id);
+
+
+--
+-- Name: index_app_records_on_errors_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_app_records_on_errors_project_id ON public.app_records USING btree (errors_project_id);
 
 
 --
@@ -5172,6 +5206,7 @@ ALTER TABLE ONLY public.dyno_allocations
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261216000003'),
 ('20261216000002'),
 ('20261216000001'),
 ('20261215000001'),

@@ -12,7 +12,7 @@ RSpec.describe Errors::ConfigBuilder do
     json = described_class.new(server).as_json
     expect(json[:enabled]).to be(true)
     expect(json[:apps].size).to eq(1)
-    expect(entry).to eq(app_id: app.id, public_key: app.errors_public_key, per_second: 10, burst: 50, over_monthly_cap: false)
+    expect(entry).to eq(app_id: app.id, project_id: app.reload.errors_project_id, public_key: app.errors_public_key, per_second: 10, burst: 50, over_monthly_cap: false)
   end
 
   it "flags the cap only for the current month" do

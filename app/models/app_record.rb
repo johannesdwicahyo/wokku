@@ -47,7 +47,7 @@ class AppRecord < ApplicationRecord
     host = server&.errors_host_resolved
     return unless server&.wokkud_errors_enabled? && host.present?
 
-    "https://#{errors_public_key}@#{host}/#{id}"
+    "https://#{errors_public_key}@#{host}/#{errors_project_id}"
   end
 
   def rotate_errors_key!
