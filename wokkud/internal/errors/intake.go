@@ -28,7 +28,7 @@ const (
 
 var (
 	routeRe   = regexp.MustCompile(`^/api/([^/]+)/(envelope|store)/?$`)
-	sentryKey = regexp.MustCompile(`sentry_key=([^,\s]+)`)
+	sentryKey = regexp.MustCompile(`(?:^|[\s,])sentry_key=([^,\s]+)`)
 )
 
 // AppKey is one app's intake credentials and limits, from the control plane.
@@ -106,6 +106,9 @@ func NewIntake(q Enqueuer, now func() time.Time) *Intake {
 func (i *Intake) SetConfig(enabled bool, apps []AppKey) {
 	m := make(map[string]AppKey, len(apps))
 	for _, a := range apps {
+		if a.PerSecond <= 0 || a.Burst <= 0 {
+			a.PerSecond, a.Burst = defRate, defBurst
+		}
 		m[a.AppID] = a
 		i.lim.SetRate(a.AppID, a.PerSecond, a.Burst)
 	}
@@ -129,6 +132,10 @@ func (i *Intake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	appID, kind := m[1], m[2]
 	app, known := apps[appID]
+	if !known {
+		http.Error(w, "unauthorized", http.StatusUnauthorized) // before reading the body
+		return
+	}
 	authFail := func() {
 		if known {
 			i.Counters.drop(appID, "auth")
