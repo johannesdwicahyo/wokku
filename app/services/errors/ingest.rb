@@ -31,7 +31,7 @@ module Errors
       received = parse_time(line["received_at"]) || Time.current
       occurred = occurred_at(event) || received
       pending = Hash.new { |h, k| h[k] = [] }
-      ok = ErrorIssue.transaction do
+      ok = ErrorIssue.transaction(requires_new: true) do
         issue, created = find_or_create_issue(line["app_id"], event, occurred)
         issue.lock!
         next false unless insert_event(issue, event, occurred, received)
@@ -42,6 +42,12 @@ module Errors
       end
       pending.each { |reason, ids| @notify[reason].concat(ids) } if ok
       ok
+    rescue ActiveRecord::ConnectionNotEstablished, ActiveRecord::TransactionRollbackError, ActiveRecord::LockWaitTimeout
+      raise # transient: fail the batch so the agent redelivers it
+    rescue StandardError => e
+      # One malformed event must not stall the batch (the agent would retry it forever).
+      Rails.logger.warn("errors ingest: skipped event for app #{line["app_id"]}: #{e.class}")
+      false
     end
 
     def find_or_create_issue(app_id, event, occurred)
@@ -93,12 +99,15 @@ module Errors
 
     def occurred_at(event) = parse_time(event["timestamp"])
 
+    # Anything outside 2000..tomorrow is a bad clock or a crafted value (Postgres
+    # rejects far-out years), so callers fall back to received_at / now.
     def parse_time(ts)
-      case ts
+      t = case ts
       when Numeric then Time.zone.at(ts)
       when String then Time.zone.parse(ts)
       end
-    rescue ArgumentError
+      t if t && t.year >= 2000 && t <= 1.day.from_now
+    rescue ArgumentError, RangeError
       nil
     end
 

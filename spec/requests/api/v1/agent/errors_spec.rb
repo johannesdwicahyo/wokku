@@ -93,9 +93,19 @@ RSpec.describe "agent errors endpoints" do
       expect(response).to have_http_status(:bad_request)
     end
 
-    it "400s on bad JSON" do
-      send_events(gz("{nope\n"))
-      expect(response).to have_http_status(:bad_request)
+    it "skips an unparseable line and ingests the rest" do
+      expect(ingest).to receive(:call) { |lines:, **| expect(lines.map { |l| l["app_id"] }).to eq([ app_rec.id ]) }
+      allow(Rails.logger).to receive(:warn)
+      send_events(gz("{nope\n" + line(app_rec.id) + "\n"))
+      expect(response).to have_http_status(:accepted)
+      expect(Rails.logger).to have_received(:warn).with(a_string_including("1 unparseable"))
+    end
+
+    it "accepts lines nested deeper than JSON's default limit" do
+      deep = JSON.generate({ app_id: app_rec.id, received_at: "2026-12-15T00:00:00Z", event: { extra: 150.times.reduce(1) { |a, _| [ a ] } } }, max_nesting: false)
+      expect(ingest).to receive(:call) { |lines:, **| expect(lines.size).to eq(1) }
+      send_events(gz(deep + "\n"))
+      expect(response).to have_http_status(:accepted)
     end
 
     it "400s when decompressed size exceeds 32 MiB" do

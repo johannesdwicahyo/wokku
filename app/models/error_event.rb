@@ -9,10 +9,10 @@ class ErrorEvent < ApplicationRecord
   validates :event_id, :occurred_at, :received_at, presence: true
 
   def self.encode(hash)
-    Zlib.gzip(JSON.generate(hash))
+    Zlib.gzip(JSON.generate(hash, max_nesting: false))
   end
 
   def payload_hash
-    JSON.parse(Zlib.gunzip(payload)) if payload
+    JSON.parse(Zlib.gunzip(payload), max_nesting: false) if payload
   end
 end

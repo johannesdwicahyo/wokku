@@ -37,16 +37,24 @@ module Errors
     end
 
     # Sentry lists the innermost exception last and frames oldest-first.
-    def exception(event) = Array(event.dig("exception", "values")).last
+    # Events are untrusted: a list `exception` is the legacy shape; non-hash entries are skipped.
+    def exception(event)
+      ex = event["exception"]
+      hashes(ex.is_a?(Hash) ? ex["values"] : ex).last
+    end
 
     def frame(ex)
-      frames = Array(ex&.dig("stacktrace", "frames"))
+      st = ex && ex["stacktrace"]
+      frames = hashes(st.is_a?(Hash) ? st["frames"] : nil)
       frames.reverse.find { |f| f["in_app"] } || frames.last
     end
 
     def message(event)
-      m = event["message"] || event.dig("logentry", "formatted") || event.dig("logentry", "message")
+      le = event["logentry"].is_a?(Hash) ? event["logentry"] : {}
+      m = event["message"] || le["formatted"] || le["message"]
       m.is_a?(Hash) ? (m["formatted"] || m["message"]) : m
     end
+
+    def hashes(list) = list.is_a?(Array) ? list.grep(Hash) : []
   end
 end

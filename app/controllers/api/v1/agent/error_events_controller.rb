@@ -12,11 +12,14 @@ module Api
           return head :bad_request if raw.bytesize > MAX_BYTES
 
           mine = @server.app_records.pluck(:id).to_set
-          lines = begin
-            raw.each_line.filter_map { |l| JSON.parse(l) if l.present? }
+          bad = 0
+          lines = raw.each_line.filter_map do |l|
+            JSON.parse(l, max_nesting: false) if l.present?
           rescue JSON::ParserError
-            return head :bad_request
+            bad += 1
+            nil
           end
+          Rails.logger.warn("errors events: skipped #{bad} unparseable line(s) from server #{@server.id}") if bad.positive?
           lines = lines.select { |l| l.is_a?(Hash) && mine.include?(l["app_id"]) }
           ::Errors::Ingest.call(server: @server, lines: lines)
           head :accepted

@@ -65,14 +65,49 @@ RSpec.describe Errors::Ingest do
     expect(ErrorEvent.sole.received_at).to be_within(1.minute).of(Time.current)
   end
 
-  it "still enqueues notifications for committed issues when a later line raises" do
-    other = ev(hexid(2), "exception" => { "values" => [ { "type" => "Other", "value" => "x" } ] })
+  it "skips a line that raises, logs it without the payload, and stores the good line after it" do
+    bad = ev(hexid(2), "message" => "secret-payload")
     allow(Errors::Fingerprint).to receive(:for).and_wrap_original do |m, e|
-      raise "boom" if e["event_id"] == hexid(2)
+      raise TypeError, "boom" if e["event_id"] == hexid(2)
       m.call(e)
     end
-    expect { ingest(line(ev(hexid(1))), line(other)) }.to raise_error("boom")
+    allow(Rails.logger).to receive(:warn)
+    expect(ingest(line(bad), line(ev(hexid(1))))).to eq(1)
+    expect(Rails.logger).to have_received(:warn).with(a_string_including(app_rec.id, "TypeError")).once
+    expect(Rails.logger).not_to have_received(:warn).with(a_string_including("secret-payload"))
     expect(Errors::NotifyJob).to have_been_enqueued.with([ ErrorIssue.sole.id ], "new")
+  end
+
+  it "re-raises transient database errors so the agent redelivers the batch" do
+    allow(Errors::Fingerprint).to receive(:for).and_raise(ActiveRecord::Deadlocked)
+    expect { ingest(line(ev(hexid(1)))) }.to raise_error(ActiveRecord::Deadlocked)
+  end
+
+  describe "crafted or legacy shapes" do
+    it "accepts the legacy list-shaped exception" do
+      e = ev(hexid(1))
+      e["exception"] = e["exception"]["values"]
+      expect(ingest(line(e))).to eq(1)
+      expect(ErrorIssue.sole).to have_attributes(title: "RuntimeError: boom", culprit: "App in go")
+    end
+
+    it "skips non-hash frames and exception values" do
+      frames = ev(hexid(1), "exception" => { "values" => [ { "type" => "E", "stacktrace" => { "frames" => [ 1, "x" ] } } ] })
+      values = ev(hexid(2), "exception" => { "values" => [ 1 ] }, "message" => "m")
+      strings = ev(hexid(3), "exception" => "nope", "logentry" => "nope", "message" => "s")
+      expect(ingest(line(frames), line(values), line(strings))).to eq(3)
+    end
+
+    it "falls back to received_at for an out-of-range timestamp" do
+      ingest(line(ev(hexid(1), "timestamp" => 1e20), received_at: now - 5))
+      expect(ErrorEvent.sole.occurred_at.to_i).to eq((now - 5).to_i)
+    end
+
+    it "stores and decodes a deeply nested event" do
+      deep = 150.times.reduce(1) { |acc, _| [ acc ] }
+      ingest(line(ev(hexid(1), "extra" => { "deep" => deep })))
+      expect(ErrorEvent.sole.payload_hash["extra"]["deep"]).to eq(deep)
+    end
   end
 
   it "stores the payload exactly as received" do
