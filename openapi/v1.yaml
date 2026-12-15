@@ -447,8 +447,8 @@ components:
           latest_event:
             type: object
             nullable: true
-            description: Decoded event payload (untrusted text); null when every
-              stored sample was pruned.
+            description: Decoded event payload (untrusted text); null when every stored
+              sample was pruned.
     LogDrain:
       type: object
       description: A destination the app's logs are forwarded to. The token is write-only
@@ -5171,6 +5171,209 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/api/v1/apps/{app_id}/issues":
+    parameters:
+    - name: app_id
+      in: path
+      schema:
+        type: string
+      description: App UUID or name
+      required: true
+    get:
+      summary: List the app's error issues (newest activity first, max 100)
+      operationId: issues.list
+      tags:
+      - errors
+      security:
+      - bearer: []
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - open
+          - resolved
+          - ignored
+      - name: since_release
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Release version number; keeps issues first seen in that release
+          or later, plus issues with no recorded release
+      responses:
+        '200':
+          description: issues (no event payloads)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  "$ref": "#/components/schemas/ErrorIssue"
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '404':
+          description: unknown app or release, or an app of a team the caller does
+            not belong to
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '422':
+          description: status is not open, resolved or ignored
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/issues/{id}":
+    parameters:
+    - name: id
+      in: path
+      schema:
+        type: string
+        format: uuid
+      required: true
+    get:
+      summary: Show an error issue with its latest event
+      operationId: issues.show
+      tags:
+      - errors
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: the issue and the decoded payload of its latest stored event
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorIssueDetail"
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '404':
+          description: unknown issue, or an app of a team the caller does not belong
+            to
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+    patch:
+      summary: Resolve, ignore or reopen an error issue
+      operationId: issues.update
+      tags:
+      - errors
+      security:
+      - bearer: []
+      parameters: []
+      responses:
+        '200':
+          description: issue updated
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorIssue"
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '403':
+          description: caller is a viewer on the app's team
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '404':
+          description: unknown issue, or an app of a team the caller does not belong
+            to
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '422':
+          description: status is not open, resolved or ignored
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - status
+              properties:
+                status:
+                  type: string
+                  enum:
+                  - open
+                  - resolved
+                  - ignored
+    put:
+      summary: Resolve, ignore or reopen an error issue (same as PATCH)
+      operationId: issues.replace
+      tags:
+      - errors
+      security:
+      - bearer: []
+      parameters: []
+      responses:
+        '200':
+          description: issue updated
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorIssue"
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '403':
+          description: caller is a viewer on the app's team
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '404':
+          description: unknown issue, or an app of a team the caller does not belong
+            to
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '422':
+          description: status is not open, resolved or ignored
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - status
+              properties:
+                status:
+                  type: string
+                  enum:
+                  - open
+                  - resolved
+                  - ignored
   "/api/v1/github/repos":
     get:
       summary: Repos the Wokku GitHub App can see, or one repo's branches
@@ -5578,152 +5781,6 @@ paths:
                 "$ref": "#/components/schemas/Error"
         '409':
           description: invitation_not_pending - already answered, cancelled or expired
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-  "/api/v1/apps/{app_id}/issues":
-    parameters:
-    - name: app_id
-      in: path
-      schema:
-        type: string
-      description: App UUID or name
-      required: true
-    get:
-      summary: List the app's error issues (newest activity first, max 100)
-      operationId: issues.list
-      tags:
-      - errors
-      security:
-      - bearer: []
-      parameters:
-      - name: status
-        in: query
-        required: false
-        schema:
-          type: string
-          enum:
-          - open
-          - resolved
-          - ignored
-      - name: since_release
-        in: query
-        required: false
-        description: Release version number; keeps issues first seen in that release
-          or later, plus issues with no recorded release
-        schema:
-          type: integer
-      responses:
-        '200':
-          description: issues (no event payloads)
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  "$ref": "#/components/schemas/ErrorIssue"
-        '401':
-          description: missing or invalid token
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-        '404':
-          description: unknown app or release, or an app of a team the caller does not belong to
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-        '422':
-          description: status is not open, resolved or ignored
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-  "/api/v1/issues/{id}":
-    parameters:
-    - name: id
-      in: path
-      schema:
-        type: string
-        format: uuid
-      required: true
-    get:
-      summary: Show an error issue with its latest event
-      operationId: issues.show
-      tags:
-      - errors
-      security:
-      - bearer: []
-      responses:
-        '200':
-          description: the issue and the decoded payload of its latest stored event
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorIssueDetail"
-        '401':
-          description: missing or invalid token
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-        '404':
-          description: unknown issue, or an app of a team the caller does not belong to
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-    patch:
-      summary: Resolve, ignore or reopen an error issue
-      operationId: issues.update
-      tags:
-      - errors
-      security:
-      - bearer: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-              - status
-              properties:
-                status:
-                  type: string
-                  enum:
-                  - open
-                  - resolved
-                  - ignored
-      responses:
-        '200':
-          description: issue updated
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorIssue"
-        '401':
-          description: missing or invalid token
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-        '403':
-          description: caller is a viewer on the app's team
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-        '404':
-          description: unknown issue, or an app of a team the caller does not belong to
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-        '422':
-          description: status is not open, resolved or ignored
           content:
             application/json:
               schema:
