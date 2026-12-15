@@ -1,0 +1,15 @@
+en:
+  errors_mailer:
+    subject:
+      new: "[Wokku] New error in %{app}: %{title}"
+      many: "[Wokku] %{count} new errors in %{app}"
+      regressed: "[Wokku] Error is back in %{app}: %{title}"
+    issue:
+      error: "Error"
+      first_seen: "First seen in release v%{version}"
+      count:
+        one: "%{count} event"
+        other: "%{count} events"
+      view: "View error"
+      logs: "Logs around this error"
+      turn_off: "Turn off error emails for this app"

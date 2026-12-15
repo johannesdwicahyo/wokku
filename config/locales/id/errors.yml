@@ -1,0 +1,14 @@
+id:
+  errors_mailer:
+    subject:
+      new: "[Wokku] Error baru di %{app}: %{title}"
+      many: "[Wokku] %{count} error baru di %{app}"
+      regressed: "[Wokku] Error muncul lagi di %{app}: %{title}"
+    issue:
+      error: "Error"
+      first_seen: "Pertama terlihat di rilis v%{version}"
+      count:
+        other: "%{count} kejadian"
+      view: "Lihat error"
+      logs: "Log di sekitar error ini"
+      turn_off: "Matikan email error untuk aplikasi ini"
