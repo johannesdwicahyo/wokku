@@ -2,6 +2,7 @@ package errintake
 
 import (
 	"encoding/json"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -17,8 +18,18 @@ func Scrub(ev map[string]any) {
 	if req, ok := ev["request"].(map[string]any); ok {
 		delete(req, "cookies")
 		scrubHeaders(req)
-		if d, ok := req["data"]; ok {
+		switch d := req["data"].(type) {
+		case string:
+			req["data"] = scrubString(d)
+		case nil:
+		default:
 			req["data"] = scrubValue(d)
+		}
+		if u, ok := req["url"].(string); ok {
+			req["url"] = scrubURL(u)
+		}
+		if e, ok := req["env"]; ok {
+			req["env"] = scrubValue(e)
 		}
 		switch q := req["query_string"].(type) {
 		case string:
@@ -27,7 +38,8 @@ func Scrub(ev map[string]any) {
 			req["query_string"] = scrubValue(q)
 		}
 	}
-	for _, k := range []string{"extra", "contexts"} {
+	scrubBreadcrumbs(ev)
+	for _, k := range []string{"extra", "contexts", "tags"} {
 		if v, ok := ev[k]; ok {
 			ev[k] = scrubValue(v)
 		}
@@ -96,8 +108,11 @@ func scrubQueryString(q string) string {
 	parts := strings.Split(q, "&")
 	for i, p := range parts {
 		k, _, found := strings.Cut(p, "=")
+		if dk, err := url.QueryUnescape(k); err == nil {
+			k = dk
+		}
 		if found && sensitiveKey.MatchString(k) {
-			parts[i] = k + "=" + filtered
+			parts[i] = strings.SplitN(p, "=", 2)[0] + "=" + filtered
 		}
 	}
 	return strings.Join(parts, "&")
@@ -201,5 +216,58 @@ func trimBreadcrumbs(ev map[string]any, excess int) {
 		holder["values"] = list
 	} else {
 		ev["breadcrumbs"] = list
+	}
+}
+
+// scrubString scrubs a string body: JSON objects/arrays are parsed and scrubbed,
+// form-encoded strings go through the query-string scrubber, anything else is kept.
+func scrubString(s string) string {
+	if t := strings.TrimSpace(s); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
+		var v any
+		if json.Unmarshal([]byte(t), &v) == nil {
+			b, _ := json.Marshal(scrubValue(v))
+			return string(b)
+		}
+	}
+	if strings.Contains(s, "=") {
+		return scrubQueryString(s)
+	}
+	return s
+}
+
+// scrubURL scrubs the query and fragment of a URL, leaving the rest intact.
+func scrubURL(s string) string {
+	rest, frag, hasFrag := strings.Cut(s, "#")
+	base, query, hasQuery := strings.Cut(rest, "?")
+	if hasQuery {
+		base += "?" + scrubQueryString(query)
+	}
+	if hasFrag {
+		base += "#" + scrubQueryString(frag)
+	}
+	return base
+}
+
+func scrubBreadcrumbs(ev map[string]any) {
+	var list []any
+	switch b := ev["breadcrumbs"].(type) {
+	case map[string]any:
+		list, _ = b["values"].([]any)
+	case []any:
+		list = b
+	}
+	for _, c := range list {
+		crumb, ok := c.(map[string]any)
+		if !ok {
+			continue
+		}
+		if d, ok := crumb["data"]; ok {
+			crumb["data"] = scrubValue(d)
+			if m, ok := crumb["data"].(map[string]any); ok {
+				if u, ok := m["url"].(string); ok {
+					m["url"] = scrubURL(u)
+				}
+			}
+		}
 	}
 }

@@ -108,3 +108,42 @@ func TestTrimBreadcrumbsFirst(t *testing.T) {
 		t.Errorf("bad trim: %d bytes", len(out))
 	}
 }
+
+func scrubbedJSON(t *testing.T, in string) string {
+	t.Helper()
+	ev := decode(t, in)
+	Scrub(ev)
+	b, _ := json.Marshal(ev)
+	return string(b)
+}
+
+func TestScrubStringBodiesURLsBreadcrumbsEnvTags(t *testing.T) {
+	cases := map[string]struct{ in, secret string }{
+		"form data":     {`{"request":{"data":"password=SENT1&x=1"}}`, "SENT1"},
+		"json obj data": {`{"request":{"data":"{\"password\":\"SENT2\",\"n\":1}"}}`, "SENT2"},
+		"json arr data": {`{"request":{"data":"[{\"token\":\"SENT3\"}]"}}`, "SENT3"},
+		"url query":     {`{"request":{"url":"https://example.com/p?token=SENT4&a=1"}}`, "SENT4"},
+		"url fragment":  {`{"request":{"url":"https://example.com/p#access_token=SENT5"}}`, "SENT5"},
+		"encoded key":   {`{"request":{"query_string":"api%5Fkey=SENT6"}}`, "SENT6"},
+		"crumb list":    {`{"breadcrumbs":[{"data":{"password":"SENT7"}}]}`, "SENT7"},
+		"crumb values":  {`{"breadcrumbs":{"values":[{"data":{"url":"https://example.com/?token=SENT8"}}]}}`, "SENT8"},
+		"request env":   {`{"request":{"env":{"SECRET_KEY":"SENT9"}}}`, "SENT9"},
+		"tags map":      {`{"tags":{"auth_token":"SENT10"}}`, "SENT10"},
+		"tags pairs":    {`{"tags":[["session_id","SENT11"]]}`, "SENT11"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			if s := scrubbedJSON(t, c.in); strings.Contains(s, c.secret) {
+				t.Errorf("leaked %s: %s", c.secret, s)
+			}
+		})
+	}
+	s := scrubbedJSON(t, `{"request":{"url":"https://example.com/p?a=1&token=X#frag","data":"x=1&password=Y"}}`)
+	s = strings.ReplaceAll(s, `\u0026`, "&") // json.Marshal HTML-escapes &
+	if !strings.Contains(s, "https://example.com/p?a=1&token=[Filtered]#frag") || !strings.Contains(s, "x=1&password=[Filtered]") {
+		t.Errorf("lost structure: %s", s)
+	}
+	if s := scrubbedJSON(t, `{"request":{"data":"plain text"}}`); !strings.Contains(s, "plain text") {
+		t.Errorf("plain string altered: %s", s)
+	}
+}
