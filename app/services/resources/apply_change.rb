@@ -235,6 +235,12 @@ module Resources
         alloc.save!
         @app.process_scales.find_or_initialize_by(process_type: proc).update!(count: counts[proc])
       end
+      # Keep the legacy box_size label in step with web: "sleeping" for the
+      # free preset, nil (builder-sized, as builder-created apps already are)
+      # for a custom shape. Otherwise a resized free app still reads "sleeping".
+      if (web = shapes["web"])
+        @app.update!(box_size: web == :sleeping ? "sleeping" : nil)
+      end
       @app.update!(volume_disk_gb: disk) unless disk.nil?
     end
   end

@@ -34,6 +34,25 @@ RSpec.describe Resources::ApplyChange do
     expect(alloc.cpu).to be_nil
   end
 
+  # box_size is the legacy size label (apps:info, admin reports). A resize
+  # must keep it in step, or a resized free app still reads "sleeping".
+  it "clears the sleeping box_size label when web gets a custom shape" do
+    app.update!(box_size: "sleeping")
+    described_class.call(app: app, user: user, processes: { "web" => { cpu: "0.5", memory_mb: "1024", count: "1" } })
+    expect(app.reload.box_size).to be_nil
+  end
+
+  it "labels the app sleeping when web moves to the free preset" do
+    described_class.call(app: app, user: user, processes: { "web" => { sleeping: "1", count: "1" } })
+    expect(app.reload.box_size).to eq("sleeping")
+  end
+
+  it "leaves box_size alone when only a non-web process is resized" do
+    app.update!(box_size: "sleeping")
+    described_class.call(app: app, user: user, processes: { "worker" => { cpu: "0.25", memory_mb: "512", count: "1" } })
+    expect(app.reload.box_size).to eq("sleeping")
+  end
+
   it "rejects off-grid input without touching the DB" do
     result = described_class.call(app: app, user: user, processes: { "web" => { cpu: "0.3", memory_mb: "512", count: "1" } })
     expect(result.ok).to be(false)
