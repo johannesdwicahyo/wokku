@@ -103,13 +103,14 @@ func (q *Queue) Flush(p Poster, max int, _ time.Time) (int, error) {
 		return 0, err
 	}
 
+	// Status first: the client returns an error alongside a non-2xx status.
 	status, err := p.PostErrorEvents(buf.Bytes())
-	if err != nil {
-		return 0, err
-	}
 	rejected := status == 400 || status == 413 || status == 422
-	if status < 200 || status > 299 {
-		if !rejected {
+	if !rejected {
+		if err != nil {
+			return 0, err
+		}
+		if status < 200 || status > 299 {
 			return 0, fmt.Errorf("errors/events: status %d", status)
 		}
 	}

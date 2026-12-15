@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -15,11 +16,13 @@ import (
 
 	"wokku.cloud/wokkud/internal/config"
 	"wokku.cloud/wokkud/internal/control"
+	errintake "wokku.cloud/wokkud/internal/errors"
 )
 
 const (
 	errApp = "11111111-1111-1111-1111-111111111111"
 	errKey = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	errPID = "7"
 	errEnv = "{\"event_id\":\"e1\"}\n{\"type\":\"event\"}\n{\"message\":\"boom\",\"level\":\"error\"}\n"
 )
 
@@ -33,7 +36,7 @@ func (f *fakeCP) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/agent/errors/config", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("ETag", `"v1"`)
-		io.WriteString(w, `{"enabled":true,"apps":[{"app_id":"`+errApp+`","public_key":"`+errKey+`","per_second":10,"burst":50}]}`)
+		io.WriteString(w, `{"enabled":true,"apps":[{"app_id":"`+errApp+`","project_id":`+errPID+`,"public_key":"`+errKey+`","per_second":10,"burst":50}]}`)
 	})
 	mux.HandleFunc("/api/v1/agent/errors/events", func(w http.ResponseWriter, r *http.Request) {
 		zr, _ := gzip.NewReader(r.Body)
@@ -74,7 +77,7 @@ func startErrors(t *testing.T, flush time.Duration) (addr string, cp *fakeCP, ca
 	// wait for config to enable intake
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		resp, err := http.Post("http://"+addr+"/api/"+errApp+"/envelope/?sentry_key="+errKey, "application/x-sentry-envelope", strings.NewReader("{}"))
+		resp, err := http.Post("http://"+addr+"/api/"+errPID+"/envelope/?sentry_key="+errKey, "application/x-sentry-envelope", strings.NewReader("{}"))
 		if err == nil {
 			resp.Body.Close()
 			if resp.StatusCode != 503 {
@@ -89,7 +92,7 @@ func startErrors(t *testing.T, flush time.Duration) (addr string, cp *fakeCP, ca
 
 func sendEnv(t *testing.T, addr string) {
 	t.Helper()
-	resp, err := http.Post("http://"+addr+"/api/"+errApp+"/envelope/?sentry_key="+errKey, "application/x-sentry-envelope", strings.NewReader(errEnv))
+	resp, err := http.Post("http://"+addr+"/api/"+errPID+"/envelope/?sentry_key="+errKey, "application/x-sentry-envelope", strings.NewReader(errEnv))
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("post: %v %v", err, resp)
 	}
@@ -163,4 +166,32 @@ func TestLimitInflight(t *testing.T) {
 	}
 	close(release)
 	wg.Wait()
+}
+
+func TestPostErrorsStatusKeepsCountsOnFailure(t *testing.T) {
+	c := &errintake.Counters{}
+	q := errintake.NewQueue(10, 1<<20)
+	c.Add(map[string]int{"a": 2}, map[string]map[string]int{"a": {"rate": 1}})
+	q.Enqueue("a", []byte(`{bad`)) // counted as an upstream drop
+	var sent []control.ErrorsStatus
+	fail := true
+	post := func(s control.ErrorsStatus) error {
+		if fail {
+			return errors.New("down")
+		}
+		sent = append(sent, s)
+		return nil
+	}
+	postErrorsStatus(c, q, post)
+	fail = false
+	c.Add(map[string]int{"a": 3}, map[string]map[string]int{"a": {"rate": 4}})
+	q.Enqueue("a", []byte(`{bad`))
+	postErrorsStatus(c, q, post)
+	if len(sent) != 1 {
+		t.Fatalf("posts=%d", len(sent))
+	}
+	s := sent[0]
+	if s.Accepted["a"] != 5 || s.Dropped["a"]["rate"] != 5 || s.Dropped["_host"]["upstream"] != 2 {
+		t.Fatalf("status %+v", s)
+	}
 }

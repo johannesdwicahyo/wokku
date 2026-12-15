@@ -6,11 +6,15 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"wokku.cloud/wokkud/internal/control"
 )
 
 type fakePoster struct {
@@ -184,5 +188,30 @@ func TestQueueConcurrent(t *testing.T) {
 	n, err := q.Flush(&fakePoster{status: 202}, 100000, time.Now())
 	if err != nil || n != int(accepted.Load())-sent || q.Len() != 0 {
 		t.Fatalf("final n=%d err=%v len=%d", n, err, q.Len())
+	}
+}
+
+// The real client returns (status, err) for non-2xx; a rejected batch must
+// still be dropped so the next one flows.
+func TestFlushDropsRejectedBatchWithRealClient(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer srv.Close()
+	cp := control.New(srv.URL, "tok", "test")
+
+	q := NewQueue(10, 1<<20)
+	q.Enqueue("a", []byte(`1`))
+	if sent, err := q.Flush(cp, 1, time.Now()); err != nil || sent != 0 || q.Len() != 0 || q.TakeDropped() != 1 {
+		t.Fatalf("422: sent=%d err=%v len=%d", sent, err, q.Len())
+	}
+	q.Enqueue("a", []byte(`2`))
+	if sent, err := q.Flush(cp, 1, time.Now()); err != nil || sent != 1 || q.Len() != 0 {
+		t.Fatalf("next: sent=%d err=%v len=%d", sent, err, q.Len())
 	}
 }

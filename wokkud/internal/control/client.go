@@ -618,6 +618,7 @@ type ErrorsConfig struct {
 
 type ErrorsAppConfig struct {
 	AppID          string  `json:"app_id"`
+	ProjectID      int64   `json:"project_id"` // numeric DSN path segment
 	PublicKey      string  `json:"public_key"`
 	PerSecond      float64 `json:"per_second"`
 	Burst          int     `json:"burst"`

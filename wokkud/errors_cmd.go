@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -98,23 +99,12 @@ func runErrorsOpts(ctx context.Context, cfg config.Config, cp *control.Client, o
 		etag = tag
 		keys := make([]errintake.AppKey, 0, len(c.Apps))
 		for _, a := range c.Apps {
-			keys = append(keys, errintake.AppKey{AppID: a.AppID, PublicKey: a.PublicKey,
+			keys = append(keys, errintake.AppKey{AppID: a.AppID, ProjectID: strconv.FormatInt(a.ProjectID, 10), PublicKey: a.PublicKey,
 				PerSecond: a.PerSecond, Burst: a.Burst, OverMonthlyCap: a.OverMonthlyCap})
 		}
 		in.SetConfig(c.Enabled, keys)
 	}
-	postStatus := func() {
-		acc, dropped := in.Counters.Snapshot()
-		if n := q.TakeDropped(); n > 0 {
-			dropped["_host"] = map[string]int{"upstream": n}
-		}
-		if len(acc) == 0 && len(dropped) == 0 {
-			return
-		}
-		if err := cp.PostErrorsStatus(control.ErrorsStatus{Accepted: acc, Dropped: dropped}); err != nil {
-			log.Printf("wokkud errors: status: %v", err) // counts for this minute are lost
-		}
-	}
+	postStatus := func() { postErrorsStatus(in.Counters, q, cp.PostErrorsStatus) }
 	// Single flusher (Queue.Flush requires it): errors double the wait, 5s..5min.
 	backoff, holdUntil := time.Duration(0), time.Time{}
 	flush := func(force bool) {
@@ -171,4 +161,20 @@ func runErrorsOpts(ctx context.Context, cfg config.Config, cp *control.Client, o
 	}
 	postStatus()
 	return nil
+}
+
+// postErrorsStatus reports the counts since the last successful post; on
+// failure they go back into c so the next post carries them.
+func postErrorsStatus(c *errintake.Counters, q *errintake.Queue, post func(control.ErrorsStatus) error) {
+	if n := q.TakeDropped(); n > 0 {
+		c.Add(nil, map[string]map[string]int{"_host": {"upstream": n}})
+	}
+	acc, dropped := c.Snapshot()
+	if len(acc) == 0 && len(dropped) == 0 {
+		return
+	}
+	if err := post(control.ErrorsStatus{Accepted: acc, Dropped: dropped}); err != nil {
+		c.Add(acc, dropped)
+		log.Printf("wokkud errors: status: %v (kept for the next post)", err)
+	}
 }

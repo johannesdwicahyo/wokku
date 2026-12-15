@@ -32,8 +32,9 @@ var (
 )
 
 // AppKey is one app's intake credentials and limits, from the control plane.
+// ProjectID is the numeric DSN path segment; AppID (UUID) keys everything else.
 type AppKey struct {
-	AppID, PublicKey string
+	AppID, ProjectID, PublicKey string
 	PerSecond        float64
 	Burst            int
 	OverMonthlyCap   bool
@@ -72,6 +73,29 @@ func (c *Counters) drop(app, reason string) {
 	c.dropped[app][reason]++
 }
 
+// Add merges counts back in, e.g. a snapshot whose status post failed.
+func (c *Counters) Add(accepted map[string]int, dropped map[string]map[string]int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.accepted == nil {
+		c.accepted = map[string]int{}
+	}
+	if c.dropped == nil {
+		c.dropped = map[string]map[string]int{}
+	}
+	for app, n := range accepted {
+		c.accepted[app] += n
+	}
+	for app, reasons := range dropped {
+		if c.dropped[app] == nil {
+			c.dropped[app] = map[string]int{}
+		}
+		for r, n := range reasons {
+			c.dropped[app][r] += n
+		}
+	}
+}
+
 // Snapshot returns the counts since the last call and resets them.
 func (c *Counters) Snapshot() (accepted map[string]int, dropped map[string]map[string]int) {
 	c.mu.Lock()
@@ -95,7 +119,7 @@ type Intake struct {
 
 	mu      sync.RWMutex
 	enabled bool
-	apps    map[string]AppKey
+	apps    map[string]AppKey // by ProjectID
 }
 
 func NewIntake(q Enqueuer, now func() time.Time) *Intake {
@@ -109,7 +133,7 @@ func (i *Intake) SetConfig(enabled bool, apps []AppKey) {
 		if a.PerSecond <= 0 || a.Burst <= 0 {
 			a.PerSecond, a.Burst = defRate, defBurst
 		}
-		m[a.AppID] = a
+		m[a.ProjectID] = a
 		i.lim.SetRate(a.AppID, a.PerSecond, a.Burst)
 	}
 	i.mu.Lock()
@@ -130,8 +154,8 @@ func (i *Intake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	appID, kind := m[1], m[2]
-	app, known := apps[appID]
+	app, known := apps[m[1]]
+	appID, kind := app.AppID, m[2]
 	if !known {
 		http.Error(w, "unauthorized", http.StatusUnauthorized) // before reading the body
 		return

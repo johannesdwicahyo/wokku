@@ -15,24 +15,28 @@ import (
 type fakeQ struct {
 	mu   sync.Mutex
 	got  [][]byte
+	ids  []string
 	full bool
 }
 
-func (f *fakeQ) Enqueue(_ string, ev []byte) bool {
+func (f *fakeQ) Enqueue(appID string, ev []byte) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.full {
 		return false
 	}
 	f.got = append(f.got, ev)
+	f.ids = append(f.ids, appID)
 	return true
 }
 
 const (
-	appA = "11111111-1111-1111-1111-111111111111"
-	appB = "22222222-2222-2222-2222-222222222222"
-	keyA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	keyB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	appA  = "11111111-1111-1111-1111-111111111111"
+	appB  = "22222222-2222-2222-2222-222222222222"
+	keyA  = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	keyB  = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	projA = "101" // numeric DSN project ids (@sentry/node requires digits)
+	projB = "102"
 )
 
 func newTestIntake(apps ...AppKey) (*Intake, *fakeQ) {
@@ -40,7 +44,7 @@ func newTestIntake(apps ...AppKey) (*Intake, *fakeQ) {
 	now := time.Unix(1_700_000_000, 0)
 	in := NewIntake(q, func() time.Time { return now })
 	if len(apps) == 0 {
-		apps = []AppKey{{AppID: appA, PublicKey: keyA, PerSecond: 10, Burst: 50}, {AppID: appB, PublicKey: keyB, PerSecond: 10, Burst: 50}}
+		apps = []AppKey{{AppID: appA, ProjectID: projA, PublicKey: keyA, PerSecond: 10, Burst: 50}, {AppID: appB, ProjectID: projB, PublicKey: keyB, PerSecond: 10, Burst: 50}}
 	}
 	in.SetConfig(true, apps)
 	return in, q
@@ -64,19 +68,27 @@ const evEnv = "{\"event_id\":\"e1\"}\n{\"type\":\"event\"}\n{\"message\":\"boom\
 
 func TestIntakeAuthSources(t *testing.T) {
 	in, q := newTestIntake()
-	p := "/api/" + appA + "/envelope/"
+	p := "/api/" + projA + "/envelope/"
 	if w := post(in, p, authHdr(keyA), []byte(evEnv)); w.Code != 200 {
 		t.Fatalf("header: %d", w.Code)
 	}
 	if w := post(in, p+"?sentry_key="+keyA, nil, []byte(evEnv)); w.Code != 200 {
 		t.Fatalf("query: %d", w.Code)
 	}
-	dsn := "{\"event_id\":\"e2\",\"dsn\":\"https://" + keyA + "@errors.example.com/" + appA + "\"}\n{\"type\":\"event\"}\n{\"message\":\"x\"}\n"
+	dsn := "{\"event_id\":\"e2\",\"dsn\":\"https://" + keyA + "@errors.example.com/" + projA + "\"}\n{\"type\":\"event\"}\n{\"message\":\"x\"}\n"
 	if w := post(in, p, nil, []byte(dsn)); w.Code != 200 {
 		t.Fatalf("dsn: %d", w.Code)
 	}
 	if len(q.got) != 3 {
 		t.Fatalf("enqueued %d", len(q.got))
+	}
+	for _, id := range q.ids {
+		if id != appA {
+			t.Fatalf("forwarded app id %q, want the UUID", id)
+		}
+	}
+	if w := post(in, "/api/"+appA+"/store/", authHdr(keyA), []byte(`{"message":"m"}`)); w.Code != 401 {
+		t.Fatalf("UUID path must not authenticate: %d", w.Code)
 	}
 	if w := post(in, p, authHdr("cccccccccccccccccccccccccccccccc"), []byte(evEnv)); w.Code != 401 {
 		t.Fatalf("wrong key: %d", w.Code)
@@ -97,7 +109,7 @@ func TestIntakeRateLimit(t *testing.T) {
 	in, _ := newTestIntake()
 	ok, limited := 0, 0
 	for i := 0; i < 60; i++ {
-		w := post(in, "/api/"+appA+"/store/", authHdr(keyA), []byte(`{"message":"m"}`))
+		w := post(in, "/api/"+projA+"/store/", authHdr(keyA), []byte(`{"message":"m"}`))
 		switch w.Code {
 		case 200:
 			ok++
@@ -122,8 +134,8 @@ func TestIntakeRateLimit(t *testing.T) {
 }
 
 func TestIntakeMonthlyCap(t *testing.T) {
-	in, q := newTestIntake(AppKey{AppID: appA, PublicKey: keyA, PerSecond: 10, Burst: 50, OverMonthlyCap: true})
-	w := post(in, "/api/"+appA+"/envelope/", authHdr(keyA), []byte(evEnv))
+	in, q := newTestIntake(AppKey{AppID: appA, ProjectID: projA, PublicKey: keyA, PerSecond: 10, Burst: 50, OverMonthlyCap: true})
+	w := post(in, "/api/"+projA+"/envelope/", authHdr(keyA), []byte(evEnv))
 	if w.Code != 429 || w.Header().Get("Retry-After") != "60" {
 		t.Fatalf("got %d", w.Code)
 	}
@@ -143,7 +155,7 @@ func gz(t *testing.T, write func(w io.Writer)) []byte {
 
 func TestIntakeBombs(t *testing.T) {
 	in, _ := newTestIntake()
-	p := "/api/" + appA + "/envelope/"
+	p := "/api/" + projA + "/envelope/"
 	h := authHdr(keyA)
 	if w := post(in, p, h, bytes.Repeat([]byte("a"), 1<<20+100)); w.Code != 413 {
 		t.Fatalf("big body: %d", w.Code)
@@ -175,7 +187,7 @@ func TestIntakeGzipBody(t *testing.T) {
 	in, q := newTestIntake()
 	h := authHdr(keyA)
 	h["Content-Encoding"] = "gzip"
-	if w := post(in, "/api/"+appA+"/envelope/", h, gz(t, func(w io.Writer) { w.Write([]byte(evEnv)) })); w.Code != 200 || len(q.got) != 1 {
+	if w := post(in, "/api/"+projA+"/envelope/", h, gz(t, func(w io.Writer) { w.Write([]byte(evEnv)) })); w.Code != 200 || len(q.got) != 1 {
 		t.Fatalf("%d %d", w.Code, len(q.got))
 	}
 }
@@ -183,14 +195,14 @@ func TestIntakeGzipBody(t *testing.T) {
 func TestIntakeDropsNonEvents(t *testing.T) {
 	in, q := newTestIntake()
 	body := "{}\n{\"type\":\"transaction\"}\n{\"transaction\":\"t\"}\n{\"type\":\"session\"}\n{\"sid\":\"s\"}\n"
-	if w := post(in, "/api/"+appA+"/envelope/", authHdr(keyA), []byte(body)); w.Code != 200 {
+	if w := post(in, "/api/"+projA+"/envelope/", authHdr(keyA), []byte(body)); w.Code != 200 {
 		t.Fatalf("%d", w.Code)
 	}
 	if len(q.got) != 0 {
 		t.Fatal("enqueued non-event")
 	}
 	// debug/info are accepted but not forwarded
-	if w := post(in, "/api/"+appA+"/store/", authHdr(keyA), []byte(`{"message":"m","level":"info"}`)); w.Code != 200 || len(q.got) != 0 {
+	if w := post(in, "/api/"+projA+"/store/", authHdr(keyA), []byte(`{"message":"m","level":"info"}`)); w.Code != 200 || len(q.got) != 0 {
 		t.Fatalf("info: %d %d", w.Code, len(q.got))
 	}
 }
@@ -198,7 +210,7 @@ func TestIntakeDropsNonEvents(t *testing.T) {
 func TestIntakeScrubsBeforeEnqueue(t *testing.T) {
 	in, q := newTestIntake()
 	body := `{"message":"m","request":{"headers":{"Authorization":"Bearer SECRETVALUE"}}}`
-	post(in, "/api/"+appA+"/store/", authHdr(keyA), []byte(body))
+	post(in, "/api/"+projA+"/store/", authHdr(keyA), []byte(body))
 	if len(q.got) != 1 || bytes.Contains(q.got[0], []byte("SECRETVALUE")) {
 		t.Fatalf("%q", q.got)
 	}
@@ -210,9 +222,9 @@ func TestIntakeScrubsBeforeEnqueue(t *testing.T) {
 func TestIntakeIsolation(t *testing.T) {
 	in, _ := newTestIntake()
 	for i := 0; i < 60; i++ {
-		post(in, "/api/"+appA+"/store/", authHdr(keyA), []byte(`{"message":"m"}`))
+		post(in, "/api/"+projA+"/store/", authHdr(keyA), []byte(`{"message":"m"}`))
 	}
-	if w := post(in, "/api/"+appB+"/store/", authHdr(keyB), []byte(`{"message":"m"}`)); w.Code != 200 {
+	if w := post(in, "/api/"+projB+"/store/", authHdr(keyB), []byte(`{"message":"m"}`)); w.Code != 200 {
 		t.Fatalf("B: %d", w.Code)
 	}
 }
@@ -223,12 +235,12 @@ func TestIntakeMisc(t *testing.T) {
 		t.Fatalf("404: %d", w.Code)
 	}
 	// event_id is attacker-supplied: response must stay valid JSON.
-	w := post(in, "/api/"+appA+"/store/", authHdr(keyA), []byte(`{"message":"m","event_id":"a\"b"}`))
+	w := post(in, "/api/"+projA+"/store/", authHdr(keyA), []byte(`{"message":"m","event_id":"a\"b"}`))
 	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"id":"a\"b"}` {
 		t.Fatalf("%d %q", w.Code, w.Body.String())
 	}
 	q.full = true
-	if w := post(in, "/api/"+appA+"/store/", authHdr(keyA), []byte(`{"message":"m"}`)); w.Code != 200 {
+	if w := post(in, "/api/"+projA+"/store/", authHdr(keyA), []byte(`{"message":"m"}`)); w.Code != 200 {
 		t.Fatalf("full queue: %d", w.Code)
 	}
 	_, d := in.Counters.Snapshot()
@@ -236,7 +248,7 @@ func TestIntakeMisc(t *testing.T) {
 		t.Fatalf("%v", d)
 	}
 	in.SetConfig(false, nil)
-	if w := post(in, "/api/"+appA+"/store/", authHdr(keyA), nil); w.Code != http.StatusServiceUnavailable {
+	if w := post(in, "/api/"+projA+"/store/", authHdr(keyA), nil); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("disabled: %d", w.Code)
 	}
 }
@@ -263,8 +275,8 @@ func TestIntakeUnknownAppNotRead(t *testing.T) {
 }
 
 func TestIntakeZeroLimitsUseDefaults(t *testing.T) {
-	in, _ := newTestIntake(AppKey{AppID: appA, PublicKey: keyA})
-	if w := post(in, "/api/"+appA+"/store/", authHdr(keyA), []byte(`{"message":"m"}`)); w.Code != 200 {
+	in, _ := newTestIntake(AppKey{AppID: appA, ProjectID: projA, PublicKey: keyA})
+	if w := post(in, "/api/"+projA+"/store/", authHdr(keyA), []byte(`{"message":"m"}`)); w.Code != 200 {
 		t.Fatalf("got %d", w.Code)
 	}
 }
@@ -272,7 +284,7 @@ func TestIntakeZeroLimitsUseDefaults(t *testing.T) {
 func TestIntakeKeyBoundary(t *testing.T) {
 	in, _ := newTestIntake()
 	h := map[string]string{"X-Sentry-Auth": "Sentry xsentry_key=" + keyA}
-	if w := post(in, "/api/"+appA+"/store/", h, []byte(`{"message":"m"}`)); w.Code != 401 {
+	if w := post(in, "/api/"+projA+"/store/", h, []byte(`{"message":"m"}`)); w.Code != 401 {
 		t.Fatalf("got %d", w.Code)
 	}
 }

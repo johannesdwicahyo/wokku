@@ -772,7 +772,7 @@ func TestGetErrorsConfigETag(t *testing.T) {
 			return
 		}
 		w.Header().Set("ETag", `"v1"`)
-		fmt.Fprint(w, `{"enabled":true,"apps":[{"app_id":"a1","public_key":"pk","per_second":5.5,"burst":50,"over_monthly_cap":true}]}`)
+		fmt.Fprint(w, `{"enabled":true,"apps":[{"app_id":"a1","project_id":42,"public_key":"pk","per_second":5.5,"burst":50,"over_monthly_cap":true}]}`)
 	}))
 	defer srv.Close()
 	c := New(srv.URL, "tok", "0.1.0")
@@ -785,7 +785,7 @@ func TestGetErrorsConfigETag(t *testing.T) {
 		t.Fatalf("cfg: %+v", cfg)
 	}
 	a := cfg.Apps[0]
-	if a.AppID != "a1" || a.PublicKey != "pk" || a.PerSecond != 5.5 || a.Burst != 50 || !a.OverMonthlyCap {
+	if a.AppID != "a1" || a.ProjectID != 42 || a.PublicKey != "pk" || a.PerSecond != 5.5 || a.Burst != 50 || !a.OverMonthlyCap {
 		t.Errorf("app: %+v", a)
 	}
 	cfg, etag, changed, err = c.GetErrorsConfig(etag)
