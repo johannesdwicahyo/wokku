@@ -108,7 +108,7 @@ module Lifecycle
       # these params, and ingress TargetPort routes to container_port — the
       # process must bind exactly that, so PORT is forced to match (first-rung
       # smoke: node app bound 3000, TargetPort 5000, ingress unreachable).
-      env = app.runtime_env.merge("PORT" => app.container_port.to_s)
+      env = errors_env(app, deploy&.release).merge(app.runtime_env).merge("PORT" => app.container_port.to_s)
       # Precedence: explicit override (adopt's dokku-argv snapshot — dokku
       # bakes the Procfile command into the container, not the image) >
       # a wokkud-built deploy's formation_json (even empty: the new image's
@@ -223,6 +223,20 @@ module Lifecycle
     # dokku-`run` semantics on Swarm — post_deploy migrations + the future
     # Image a one-off (`wokku run`, scheduled tasks) runs: the deploy's
     # registry image when wokkud built it, else the last converge's.
+    # Sentry-compatible vars for wokkud errors, merged UNDER the app's own env.
+    # An app that sets its own SENTRY_DSN gets none of the three (no half-override).
+    def self.errors_env(app, release)
+      return {} unless app.server.wokkud_errors_enabled? && !app.runtime_env.key?("SENTRY_DSN")
+
+      dsn = app.errors_dsn
+      return {} if dsn.blank?
+
+      release ||= app.releases.order(version: :desc).first
+      { "SENTRY_DSN" => dsn, "SENTRY_ENVIRONMENT" => "production" }
+        .merge(release ? { "SENTRY_RELEASE" => "v#{release.version}" } : {})
+    end
+    private_class_method :errors_env
+
     def self.run_image_ref(app, deploy)
       ref = deploy&.wokkud_image_ref if deploy&.builder == "wokkud"
       ref || image_ref_from(app.lifecycle_ops.succeeded.where(kind: "stack.converge").order(:created_at).last&.params)
@@ -250,7 +264,7 @@ module Lifecycle
       image_ref = run_image_ref(app, deploy)
       raise NotDeployed, "no image for #{app.name} — deploy first" if image_ref.blank?
 
-      env = app.runtime_env.merge("PORT" => app.container_port.to_s)
+      env = errors_env(app, deploy&.release).merge(app.runtime_env).merge("PORT" => app.container_port.to_s)
       cmd = command.to_s
       if deploy&.builder == "wokkud" && !cmd.match?(/['|;&]/)
         cmd = "/bin/bash -l -c 'exec #{cmd}'"

@@ -25,6 +25,9 @@ module Api
              hostname == Wokku.config.canonical_domain.downcase
             return head :ok
           end
+          if @server.wokkud_errors_enabled? && @server.errors_host_resolved.to_s.downcase == hostname
+            return head :ok
+          end
           allowed = Domain.joins(:app_record)
                           .where(app_records: { server_id: @server.id }, dns_verified: true)
                           .exists?(hostname: hostname)
