@@ -35,9 +35,9 @@ var (
 // ProjectID is the numeric DSN path segment; AppID (UUID) keys everything else.
 type AppKey struct {
 	AppID, ProjectID, PublicKey string
-	PerSecond        float64
-	Burst            int
-	OverMonthlyCap   bool
+	PerSecond                   float64
+	Burst                       int
+	OverMonthlyCap              bool
 }
 
 // Enqueuer takes a scrubbed event for forwarding; false means the queue is full.
