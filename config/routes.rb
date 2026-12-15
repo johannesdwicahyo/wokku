@@ -323,6 +323,7 @@ Rails.application.routes.draw do
         resource :checks, only: [ :show, :update ], controller: "checks"
         resources :logs, only: [ :index ]
         resources :log_drains, only: [ :index, :create, :destroy ]
+        resources :issues, only: [ :index ], controller: "error_issues"
         resources :deploys, only: [ :index, :show, :create ] do
           collection do
             post :uploads, to: "deploy_uploads#create"
@@ -401,6 +402,7 @@ Rails.application.routes.draw do
         end
       end
       resources :incidents, only: [ :index, :show ]
+      resources :issues, only: [ :show, :update ], controller: "error_issues"
       resources :alert_mutes, only: [ :index, :create, :destroy ]
 
       post "ai/diagnose", to: "ai#diagnose"

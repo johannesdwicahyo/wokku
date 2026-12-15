@@ -119,3 +119,8 @@ production:
     class: LogBlocksPruneJob
     schedule: every day at 3:55am
     queue: default
+
+  error_issues_prune:
+    class: ErrorIssuesPruneJob
+    schedule: every day at 4:10am
+    queue: default

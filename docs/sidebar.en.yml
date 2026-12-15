@@ -95,6 +95,8 @@
   items:
     - title: Logs
       path: monitoring/logs
+    - title: Error Tracking
+      path: errors
     - title: Metrics
       path: monitoring/metrics
     - title: Health Checks

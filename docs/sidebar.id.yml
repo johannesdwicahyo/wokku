@@ -95,6 +95,8 @@
   items:
     - title: Logs
       path: monitoring/logs
+    - title: Pelacakan Error
+      path: errors
     - title: Metrik
       path: monitoring/metrics
     - title: Health Checks
