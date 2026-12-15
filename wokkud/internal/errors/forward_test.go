@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -112,20 +113,76 @@ func TestFlushDropsOn422(t *testing.T) {
 	}
 }
 
+func TestEnqueueRejectsInvalidJSON(t *testing.T) {
+	q := NewQueue(10, 1<<20)
+	if q.Enqueue("a", []byte(`{bad`)) || q.Len() != 0 {
+		t.Fatal("invalid JSON accepted")
+	}
+	if !q.Enqueue("a", []byte(`{}`)) {
+		t.Fatal("valid refused")
+	}
+	if sent, err := q.Flush(&fakePoster{status: 202}, 10, time.Now()); err != nil || sent != 1 {
+		t.Fatalf("sent=%d err=%v", sent, err)
+	}
+	if q.TakeDropped() != 1 {
+		t.Fatal("invalid event not counted as dropped")
+	}
+}
+
+func TestFlushNonPositiveMax(t *testing.T) {
+	q := NewQueue(10, 1<<20)
+	q.Enqueue("a", []byte(`1`))
+	for _, m := range []int{0, -1} {
+		if sent, err := q.Flush(&fakePoster{status: 202}, m, time.Now()); sent != 0 || err != nil || q.Len() != 1 {
+			t.Fatalf("max=%d sent=%d err=%v", m, sent, err)
+		}
+	}
+}
+
+func TestEnqueueCopiesBuffer(t *testing.T) {
+	q := NewQueue(10, 1<<20)
+	buf := []byte(`{"a":1}`)
+	q.Enqueue("a", buf)
+	copy(buf, `{"a":2}`)
+	p := &fakePoster{status: 202}
+	q.Flush(p, 10, time.Now())
+	zr, _ := gzip.NewReader(bytes.NewReader(p.bodies[0]))
+	var b bytes.Buffer
+	b.ReadFrom(zr)
+	if !strings.Contains(b.String(), `{"a":1}`) {
+		t.Fatalf("buffer aliased: %s", b.String())
+	}
+}
+
 func TestQueueConcurrent(t *testing.T) {
 	q := NewQueue(100000, 1<<30)
 	var wg sync.WaitGroup
+	var accepted atomic.Int64
 	for i := 0; i < 8; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for j := 0; j < 200; j++ {
-				q.Enqueue("a", []byte(`1`))
+				if q.Enqueue("a", []byte(`1`)) {
+					accepted.Add(1)
+				}
 			}
 		}()
 	}
+	sent := 0
 	for i := 0; i < 20; i++ {
-		q.Flush(&fakePoster{status: 202}, 50, time.Now())
+		n, err := q.Flush(&fakePoster{status: 202}, 50, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent += n
 	}
 	wg.Wait()
+	if int64(sent+q.Len()) != accepted.Load() {
+		t.Fatalf("sent=%d len=%d accepted=%d", sent, q.Len(), accepted.Load())
+	}
+	n, err := q.Flush(&fakePoster{status: 202}, 100000, time.Now())
+	if err != nil || n != int(accepted.Load())-sent || q.Len() != 0 {
+		t.Fatalf("final n=%d err=%v len=%d", n, err, q.Len())
+	}
 }

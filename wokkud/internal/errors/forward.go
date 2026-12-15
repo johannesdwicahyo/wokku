@@ -32,6 +32,8 @@ type Queue struct {
 	dropped int
 }
 
+var _ Enqueuer = (*Queue)(nil)
+
 func NewQueue(maxEvents int, maxBytes int64) *Queue {
 	return &Queue{maxEvents: maxEvents, maxBytes: maxBytes, now: time.Now}
 }
@@ -40,10 +42,14 @@ func NewQueue(maxEvents int, maxBytes int64) *Queue {
 func (q *Queue) Enqueue(appID string, ev []byte) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if !json.Valid(ev) { // would fail to encode and wedge every Flush
+		q.dropped++
+		return false
+	}
 	if len(q.items) >= q.maxEvents || q.bytes+int64(len(ev)) > q.maxBytes {
 		return false
 	}
-	q.items = append(q.items, queued{appID, q.now().UTC(), ev})
+	q.items = append(q.items, queued{appID, q.now().UTC(), bytes.Clone(ev)})
 	q.bytes += int64(len(ev))
 	return true
 }
@@ -54,7 +60,8 @@ func (q *Queue) Len() int {
 	return len(q.items)
 }
 
-// TakeDropped returns and resets the count of events the control plane rejected.
+// TakeDropped returns and resets the count of events dropped as invalid or
+// rejected by the control plane.
 func (q *Queue) TakeDropped() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -77,11 +84,12 @@ type line struct {
 func (q *Queue) Flush(p Poster, max int, _ time.Time) (int, error) {
 	q.mu.Lock()
 	n := min(max, len(q.items))
-	batch := append([]queued(nil), q.items[:n]...)
-	q.mu.Unlock()
-	if n == 0 {
+	if n <= 0 {
+		q.mu.Unlock()
 		return 0, nil
 	}
+	batch := append([]queued(nil), q.items[:n]...)
+	q.mu.Unlock()
 
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)
