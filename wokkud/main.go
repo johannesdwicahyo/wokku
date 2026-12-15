@@ -40,6 +40,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "logs" {
 		os.Exit(logsMain())
 	}
+	if len(os.Args) > 1 && os.Args[1] == "errors" {
+		os.Exit(errorsMain())
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "wokkud:", err)

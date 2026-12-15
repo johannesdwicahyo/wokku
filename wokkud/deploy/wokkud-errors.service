@@ -1,0 +1,16 @@
+[Unit]
+Description=wokkud errors — Sentry-compatible error intake
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/wokkud errors
+EnvironmentFile=/etc/wokkud/env
+Restart=always
+RestartSec=5
+Nice=10
+MemoryMax=128M
+User=root
+
+[Install]
+WantedBy=multi-user.target
