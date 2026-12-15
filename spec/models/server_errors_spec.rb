@@ -33,4 +33,15 @@ RSpec.describe Server, "errors host" do
     expect(build(:server, errors_host: "errors.example.com")).not_to be_valid
     expect(build(:server, errors_host: "")).to be_valid
   end
+
+  it "pins the default host on enable, so a second server doesn't strip the first one's DSN" do
+    first = create(:server)
+    app = create(:app_record, server: first)
+    first.update!(wokkud_errors_enabled: true)
+    expect(first.reload.errors_host).to eq("errors.#{domain}")
+    dsn = app.errors_dsn
+    expect(dsn).to be_present
+    create(:server)
+    expect(app.reload.errors_dsn).to eq(dsn)
+  end
 end

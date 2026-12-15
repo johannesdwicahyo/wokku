@@ -3,13 +3,13 @@ require "rails_helper"
 RSpec.describe Wokku::Providers, "#error_limits_for" do
   subject(:config) { described_class.new }
 
-  ENV_KEYS = %w[WOKKU_ERRORS_MONTHLY_EVENTS WOKKU_ERRORS_PER_SECOND WOKKU_ERRORS_BURST WOKKU_ERRORS_RETENTION_DAYS WOKKU_ERRORS_EMAILS_PER_DAY].freeze
+  let(:env_keys) { %w[WOKKU_ERRORS_MONTHLY_EVENTS WOKKU_ERRORS_PER_SECOND WOKKU_ERRORS_BURST WOKKU_ERRORS_RETENTION_DAYS WOKKU_ERRORS_EMAILS_PER_DAY] }
 
   around do |ex|
-    saved = ENV.to_h.slice(*ENV_KEYS)
-    ENV_KEYS.each { |k| ENV.delete(k) }
+    saved = ENV.to_h.slice(*env_keys)
+    env_keys.each { |k| ENV.delete(k) }
     ex.run
-    ENV_KEYS.each { |k| ENV.delete(k) }
+    env_keys.each { |k| ENV.delete(k) }
     saved.each { |k, v| ENV[k] = v }
   end
 

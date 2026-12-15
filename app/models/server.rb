@@ -42,6 +42,8 @@ class Server < ApplicationRecord
   validates :name, presence: true, uniqueness: true
   validates :host, presence: true
   validates :errors_host, uniqueness: true, allow_blank: true
+  # Pin the only-server default on enable so adding a server later can't strip it.
+  before_validation(if: -> { wokkud_errors_enabled? && errors_host.blank? }) { self.errors_host = errors_host_resolved }
   validate :errors_host_resolvable, if: :wokkud_errors_enabled?
   validates :port, numericality: { only_integer: true, greater_than: 0 }
 
