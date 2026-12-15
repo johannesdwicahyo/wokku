@@ -5013,6 +5013,7 @@ ALTER TABLE ONLY public.dyno_allocations
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261215000001'),
 ('20261212000003'),
 ('20261212000002'),
 ('20261212000001'),
