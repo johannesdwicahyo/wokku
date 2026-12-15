@@ -725,3 +725,94 @@ func TestPostLogsStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestPostErrorEventsHeaders(t *testing.T) {
+	status := 202
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/agent/errors/events" {
+			t.Errorf("req: %s %s", r.Method, r.URL.Path)
+		}
+		want := map[string]string{
+			"Authorization":    "Bearer tok",
+			"Content-Type":     "application/x-ndjson",
+			"Content-Encoding": "gzip",
+		}
+		for k, v := range want {
+			if got := r.Header.Get(k); got != v {
+				t.Errorf("%s = %q, want %q", k, got, v)
+			}
+		}
+		b, _ := io.ReadAll(r.Body)
+		if string(b) != "gzbytes" {
+			t.Errorf("body = %q", b)
+		}
+		w.WriteHeader(status)
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "tok", "0.1.0")
+
+	got, err := c.PostErrorEvents([]byte("gzbytes"))
+	if err != nil || got != 202 {
+		t.Errorf("202: got %d, %v", got, err)
+	}
+	status = 422
+	got, err = c.PostErrorEvents([]byte("gzbytes"))
+	if err == nil || got != 422 || !strings.Contains(err.Error(), "422") {
+		t.Errorf("422: got %d, %v", got, err)
+	}
+}
+
+func TestGetErrorsConfigETag(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/agent/errors/config" || r.Header.Get("Authorization") != "Bearer tok" {
+			t.Errorf("req: %s auth %q", r.URL.Path, r.Header.Get("Authorization"))
+		}
+		if r.Header.Get("If-None-Match") == `"v1"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `"v1"`)
+		fmt.Fprint(w, `{"enabled":true,"apps":[{"app_id":"a1","public_key":"pk","per_second":5.5,"burst":50,"over_monthly_cap":true}]}`)
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "tok", "0.1.0")
+
+	cfg, etag, changed, err := c.GetErrorsConfig("")
+	if err != nil || !changed || etag != `"v1"` {
+		t.Fatalf("first: %v %q %v", err, etag, changed)
+	}
+	if !cfg.Enabled || len(cfg.Apps) != 1 {
+		t.Fatalf("cfg: %+v", cfg)
+	}
+	a := cfg.Apps[0]
+	if a.AppID != "a1" || a.PublicKey != "pk" || a.PerSecond != 5.5 || a.Burst != 50 || !a.OverMonthlyCap {
+		t.Errorf("app: %+v", a)
+	}
+	cfg, etag, changed, err = c.GetErrorsConfig(etag)
+	if err != nil || changed || cfg != nil || etag != `"v1"` {
+		t.Errorf("second: %v %v %q %v", cfg, err, etag, changed)
+	}
+}
+
+func TestPostErrorsStatusJSON(t *testing.T) {
+	var got ErrorsStatus
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/agent/errors/status" || r.Header.Get("Authorization") != "Bearer tok" {
+			t.Errorf("req: %s", r.URL.Path)
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "tok", "0.1.0")
+	err := c.PostErrorsStatus(ErrorsStatus{
+		Accepted: map[string]int{"a1": 3},
+		Dropped:  map[string]map[string]int{"a1": {"rate_limited": 2}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Accepted["a1"] != 3 || got.Dropped["a1"]["rate_limited"] != 2 {
+		t.Errorf("got %+v", got)
+	}
+}
