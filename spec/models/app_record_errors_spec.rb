@@ -24,6 +24,16 @@ RSpec.describe AppRecord, "errors" do
     expect(app.errors_dsn).to be_nil
   end
 
+  it "gives distinct keys even when SecureRandom.hex is stubbed (other specs do)" do
+    allow(SecureRandom).to receive(:hex).and_return("s3cret")
+    a = create(:app_record, server: server)
+    b = create(:app_record, server: server)
+    expect([ a.errors_public_key, b.errors_public_key ]).to all(match(/\A\h{32}\z/))
+    expect(a.errors_public_key).not_to eq(b.errors_public_key)
+    a.rotate_errors_key!
+    expect(a.errors_public_key).to match(/\A[0-9a-f]{32}\z/)
+  end
+
   it "rotates the key" do
     expect { app.rotate_errors_key! }.to change { app.reload.errors_public_key }
     expect(app.errors_public_key).to match(/\A\h{32}\z/)

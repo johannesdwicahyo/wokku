@@ -50,8 +50,12 @@ class AppRecord < ApplicationRecord
     "https://#{errors_public_key}@#{host}/#{errors_project_id}"
   end
 
+  # 32 lowercase hex chars. Not SecureRandom.hex: several specs stub it to a
+  # constant, which would collide on the unique index.
+  def self.new_errors_key = SecureRandom.random_bytes(16).unpack1("H*")
+
   def rotate_errors_key!
-    update!(errors_public_key: SecureRandom.hex(16))
+    update!(errors_public_key: self.class.new_errors_key)
   end
 
   # B6 W2: standard creates birth apps wokkud-native (no dokku shell, all
@@ -178,7 +182,7 @@ class AppRecord < ApplicationRecord
   # AddBoxSizeAndEnabledSharedEnginesToAppRecords. Stays in sync with
   # dyno_tier going forward via PlanEnforceable (TBD in Phase 7 sweep).
   BOX_SIZES = %w[sleeping small medium large xlarge].freeze
-  before_create { self.errors_public_key ||= SecureRandom.hex(16) }
+  before_create { self.errors_public_key ||= self.class.new_errors_key }
   validates :box_size, inclusion: { in: BOX_SIZES, message: "%{value} is not a box size (use one of: #{BOX_SIZES.join(", ")})" }, allow_nil: true
 
   # Bundle v2 — which of the 5 shared engines the box has attached.
