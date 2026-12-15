@@ -47,4 +47,8 @@ RSpec.describe Lifecycle::Ops, "errors env" do
     expect(converge_env.keys.grep(/SENTRY/)).to be_empty
     expect(run_env.keys.grep(/SENTRY/)).to be_empty
   end
+
+  it "injects nothing for an app without a server" do
+    expect(described_class.send(:errors_env, AppRecord.new, nil)).to eq({})
+  end
 end

@@ -226,7 +226,7 @@ module Lifecycle
     # Sentry-compatible vars for wokkud errors, merged UNDER the app's own env.
     # An app that sets its own SENTRY_DSN gets none of the three (no half-override).
     def self.errors_env(app, release)
-      return {} unless app.server.wokkud_errors_enabled? && !app.runtime_env.key?("SENTRY_DSN")
+      return {} unless app.server&.wokkud_errors_enabled? && !app.runtime_env.key?("SENTRY_DSN")
 
       dsn = app.errors_dsn
       return {} if dsn.blank?

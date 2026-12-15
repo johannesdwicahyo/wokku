@@ -54,6 +54,12 @@ RSpec.describe "agent errors endpoints" do
       expect(Errors::ConfigBuilder.new(server).as_json[:apps].first[:over_monthly_cap]).to be(true)
     end
 
+    it "adds monthly_cap drops to the count so the banner can show what was not recorded" do
+      app_rec.update_columns(errors_month: month, errors_monthly_count: 50_000)
+      report(accepted: { app_rec.id => 2 }, dropped: { app_rec.id => { monthly_cap: 7, rate: 4 } })
+      expect(app_rec.reload.errors_monthly_count).to eq(50_009)
+    end
+
     it "resets the count on a new month" do
       app_rec.update_columns(errors_month: "2000-01", errors_monthly_count: 40_000)
       report(accepted: { app_rec.id => 5 })

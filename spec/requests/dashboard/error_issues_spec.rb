@@ -35,6 +35,13 @@ RSpec.describe "Dashboard::ErrorIssues", type: :request do
       expect(response.body).not_to include("Resolved one")
     end
 
+    it "shows how many events went unrecorded over the monthly cap" do
+      create(:error_issue, app_record: app_record)
+      app_record.update_columns(errors_month: Time.now.utc.strftime("%Y-%m"), errors_monthly_count: 50_007)
+      get "#{base}/issues"
+      expect(response.body).to include("7 errors not recorded")
+    end
+
     it "filters by status" do
       create(:error_issue, app_record: app_record, title: "Resolved one", status: "resolved")
       get "#{base}/issues", params: { status: "resolved" }
