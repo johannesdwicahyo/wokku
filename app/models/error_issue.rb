@@ -10,9 +10,10 @@ class ErrorIssue < ApplicationRecord
 
   validates :fingerprint, presence: true, uniqueness: { scope: :app_record_id }
 
-  # Issues first seen in `release` or any later release of the same app.
+  # Issues first seen in `release` or any later release of the same app, plus
+  # issues with no recorded release. Callers scope to one app.
   scope :since_release, ->(release) {
-    joins(:first_release).where(releases: { app_record_id: release.app_record_id }).where("releases.version >= ?", release.version)
+    left_joins(:first_release).where("error_issues.first_release_id IS NULL OR releases.version >= ?", release.version)
   }
 
   def payload_sample

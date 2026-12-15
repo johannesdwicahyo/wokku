@@ -14,7 +14,7 @@ module Dashboard
       @since = params[:since_release].to_s == "all" ? nil : @current_release
       @ever_had_issues = @app.error_issues.exists?
 
-      scope = @app.error_issues
+      scope = @app.error_issues.includes(:first_release)
       scope = scope.where(status: @status) unless @status == "all"
       scope = scope.since_release(@since) if @since
       @page = [ params[:page].to_i, 1 ].max
@@ -28,8 +28,8 @@ module Dashboard
     end
 
     def show
+      authorize ErrorIssue.new(app_record: @app), :show?
       @issue = @app.error_issues.find(params[:id])
-      authorize @issue
       @events = @issue.error_events.order(occurred_at: :desc).limit(10).to_a
       @event = @events.find { |e| e.id.to_s == params[:event].to_s } || @events.first
       @payload = begin
@@ -44,8 +44,8 @@ module Dashboard
     end
 
     def update
+      authorize ErrorIssue.new(app_record: @app), :update?
       @issue = @app.error_issues.find(params[:id])
-      authorize @issue
       status = params[:status].to_s
       @issue.update!(status: status) if ErrorIssue.statuses.key?(status)
       redirect_back_or_to dashboard_app_error_issues_path(@app)
@@ -78,7 +78,7 @@ module Dashboard
       return if first.version < @current_release.version - 1
 
       @releases.find do |r|
-        r.version < first.version && r.deploy&.succeeded? && RollbackArtifactResolver.recorded?(r.deploy)
+        r.version < first.version && r.version < @current_release.version && r.deploy&.succeeded? && RollbackArtifactResolver.recorded?(r.deploy)
       end
     end
   end

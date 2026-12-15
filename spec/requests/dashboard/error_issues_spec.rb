@@ -51,6 +51,13 @@ RSpec.describe "Dashboard::ErrorIssues", type: :request do
       expect(response.body).to include("Old problem")
     end
 
+    it "still lists an issue with no first release in the default view" do
+      release_with_deploy(1)
+      create(:error_issue, app_record: app_record, title: "No release yet", first_release: nil)
+      get "#{base}/issues"
+      expect(response.body).to include("No release yet")
+    end
+
     it "shows 24h and total counts" do
       issue = create(:error_issue, app_record: app_record, event_count: 321)
       create(:error_issue_day, error_issue: issue, day: Date.current, count: 7)
@@ -133,6 +140,16 @@ RSpec.describe "Dashboard::ErrorIssues", type: :request do
       expect(CGI.unescapeHTML(response.body)).to include("since=2026-12-01T09%3A58%3A00Z", "until=2026-12-01T10%3A02%3A00Z")
     end
 
+    it "gives a foreign user the same response for an existing and a random issue id" do
+      sign_out user
+      sign_in users(:two)
+      get "#{base}/issues/#{issue.id}"
+      first = [ response.status, response.location ]
+      get "#{base}/issues/#{SecureRandom.uuid}"
+      expect([ response.status, response.location ]).to eq(first)
+      expect(first.first).to eq(302)
+    end
+
     it "does not show another app's issue under this app" do
       other = create(:error_issue)
       get "#{base}/issues/#{other.id}"
@@ -148,6 +165,17 @@ RSpec.describe "Dashboard::ErrorIssues", type: :request do
         issue.update!(first_release: r2)
         get "#{base}/issues/#{issue.id}"
         expect(response.body).to include("#{base}/releases/#{r1.id}/rollback")
+      end
+
+      it "never targets the release already running after a rollback" do
+        release_with_deploy(1)
+        release_with_deploy(2)
+        release_with_deploy(3)
+        r4 = create(:release, app_record: app_record, version: 4)
+        create(:deploy, app_record: app_record, release: r4, status: :failed)
+        issue.update!(first_release: r4)
+        get "#{base}/issues/#{issue.id}"
+        expect(response.body).not_to include("/releases/#{app_record.releases.find_by(version: 3).id}/rollback")
       end
 
       it "is hidden when the issue started in v1 and the app_record is on v4" do

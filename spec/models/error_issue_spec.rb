@@ -49,9 +49,9 @@ RSpec.describe ErrorIssue do
       r2 = create(:release, app_record: app)
       old = create(:error_issue, app_record: app, first_release: r1)
       fresh = create(:error_issue, app_record: app, first_release: r2)
-      create(:error_issue, app_record: app, first_release: nil)
-      expect(described_class.since_release(r2)).to contain_exactly(fresh)
-      expect(described_class.since_release(r1)).to contain_exactly(old, fresh)
+      none = create(:error_issue, app_record: app, first_release: nil)
+      expect(described_class.since_release(r2)).to contain_exactly(fresh, none)
+      expect(described_class.since_release(r1)).to contain_exactly(old, fresh, none)
     end
   end
 
