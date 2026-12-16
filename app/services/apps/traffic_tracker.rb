@@ -68,7 +68,9 @@ module Apps
       # Cumulative -> per-bucket counts.
       cum = delta["buckets"]
       per = cum.each_with_index.map { |n, i| [ n - (i.zero? ? 0 : cum[i - 1]), 0 ].max }
-      asleep = app.sleeping? || (app.woke_at.present? && app.woke_at >= start - RequestAggregate::BUCKET_SECONDS)
+      # Maintenance (static 503) and stopped (502) errors are the customer's choice, not an outage.
+      asleep = app.sleeping? || app.stopped? || app.maintenance_mode? ||
+        (app.woke_at.present? && app.woke_at >= start - RequestAggregate::BUCKET_SECONDS)
       c = delta["classes"]
 
       # Race-safe: one atomic upsert; arrays are added element-wise in SQL.

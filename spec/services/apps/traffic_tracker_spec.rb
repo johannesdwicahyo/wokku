@@ -89,6 +89,17 @@ RSpec.describe Apps::TrafficTracker do
     expect(row.asleep_or_waking).to be false
   end
 
+  { "in maintenance mode" => { maintenance_mode: true }, "stopped" => { status: AppRecord.statuses[:stopped] } }.each do |label, cols|
+    it "flags the bucket when the app is #{label}, so its 5xx open no alert" do
+      app.update_columns(cols)
+      call({ "shop.wokku.app" => entry(n2xx: 0) })
+      call({ "shop.wokku.app" => entry(n5xx: 500) }, now: t0 + 1.minute)
+      call({ "shop.wokku.app" => entry(n5xx: 1000) }, now: t0 + 6.minutes)
+      expect(RequestAggregate.where(app_record_id: app.id).pluck(:asleep_or_waking)).to eq([ true, true ])
+      expect(Traffic::Evaluate.call(app, now: t0 + 9.minutes)).to eq([])
+    end
+  end
+
   it "flags a gap when the previous observation is over 10 minutes old" do
     call({ "shop.wokku.app" => entry(n2xx: 10) })
     call({ "shop.wokku.app" => entry(n2xx: 12) }, now: t0 + 11.minutes)
