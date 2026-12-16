@@ -6,7 +6,10 @@ RSpec.describe Apps::TrafficTracker do
   let(:bounds) { [ 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10 ] }
   let(:t0) { Time.utc(2026, 12, 16, 10, 2, 0) }
 
-  before { create(:domain, app_record: app, hostname: "shop.wokku.app") }
+  before do
+    create(:domain, app_record: app, hostname: "shop.wokku.app")
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+  end
 
   # cumulative 12-slot histogram with n requests in the 50-100ms bucket (index 4)
   def entry(n2xx: 0, n3xx: 0, n4xx: 0, n5xx: 0, at: 4)
@@ -54,14 +57,19 @@ RSpec.describe Apps::TrafficTracker do
     expect(app.reload.traffic_seen["count"]).to eq(5012)
   end
 
-  it "subtracts uptime probes from count_2xx (floored at 0) without draining them" do
-    allow(Apps::VisitTracker).to receive(:peek_probes).and_return(3)
+  it "subtracts uptime probes from count_2xx without draining the counter" do
+    3.times { Apps::VisitTracker.note_probe(app) }
+    call({ "shop.wokku.app" => entry(n2xx: 10) })
+    call({ "shop.wokku.app" => entry(n2xx: 20) }, now: t0 + 60)
+    expect(row.count_2xx).to eq(7)
+    expect(Apps::VisitTracker.take_probes(app)).to eq(3)
+  end
+
+  it "floors count_2xx at 0 when probes exceed the delta" do
+    3.times { Apps::VisitTracker.note_probe(app) }
     call({ "shop.wokku.app" => entry(n2xx: 10) })
     call({ "shop.wokku.app" => entry(n2xx: 12) }, now: t0 + 60)
     expect(row.count_2xx).to eq(0)
-    Apps::VisitTracker.note_probe(app)
-    expect { call({ "shop.wokku.app" => entry(n2xx: 20) }, now: t0 + 120) }
-      .not_to change { Apps::VisitTracker.peek_probes(app) }
   end
 
   it "flags asleep_or_waking when sleeping or woken in this or the previous bucket" do
