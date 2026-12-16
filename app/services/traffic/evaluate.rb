@@ -63,8 +63,9 @@ module Traffic
       if alert.nil? && open
         [ AppTrafficAlert.create!(app_record: @app, kind: kind, opened_at: at, trigger: yield), :opened ]
       elsif alert && close
-        alert.update!(closed_at: at)
-        [ alert, :closed ]
+        # Conditional: an overlapping run may have closed it already (no double "recovered").
+        return unless AppTrafficAlert.where(id: alert.id, closed_at: nil).update_all(closed_at: at, updated_at: Time.current) == 1
+        [ alert.reload, :closed ]
       end
     rescue ActiveRecord::RecordNotUnique
       nil # another run opened it first

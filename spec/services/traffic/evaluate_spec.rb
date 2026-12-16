@@ -43,6 +43,18 @@ RSpec.describe Traffic::Evaluate do
       expect(run).to eq([])
     end
 
+    it "reports no :closed when an overlapping run already closed the alert" do
+      alert = create(:app_traffic_alert, app_record: app, kind: "errors_high", opened_at: slot(3))
+      stale = AppTrafficAlert.find(alert.id) # loaded before the other run closed it
+      allow(AppTrafficAlert).to receive(:open_for).and_call_original
+      allow(AppTrafficAlert).to receive(:open_for).with(app, "errors_high").and_return(stale)
+      alert.update!(closed_at: slot(2))
+      bucket(1, ok: 396, e5: 4)
+      bucket(0, ok: 396, e5: 4)
+      expect(run).to eq([])
+      expect(alert.reload.closed_at).to eq(slot(2))
+    end
+
     it "lets ignored buckets neither break nor extend a streak" do
       bucket(2, ok: 376, e5: 24)
       bucket(1, ok: 400, asleep_or_waking: true) # would break the streak if counted
