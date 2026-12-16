@@ -101,7 +101,8 @@ class Server < ApplicationRecord
       end
     update_columns(
       heartbeat_at: Time.current,
-      vitals: vitals,
+      # host_traffic is ~30 KB/beat and only feeds TrafficTracker below (ops emails/Sentry read vitals).
+      vitals: vitals.except("host_traffic", "traffic_bounds"),
       agent_version: agent_version.presence || self.agent_version,
       heartbeat_status: status
     )

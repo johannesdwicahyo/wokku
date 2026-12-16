@@ -13,6 +13,20 @@ RSpec.describe Server, "#record_heartbeat!" do
     expect(server.heartbeat_at).to be_within(2.seconds).of(Time.current)
   end
 
+  it "keeps host_traffic out of stored vitals but still writes traffic rows" do
+    app = create(:app_record, server: server)
+    create(:domain, app_record: app, hostname: "shop.wokku.app")
+    bounds = [ 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10 ]
+    beat = ->(n) {
+      { "docker" => "ok", "traffic_bounds" => bounds,
+        "host_traffic" => { "shop.wokku.app" => { "classes" => { "2xx" => n }, "buckets" => Array.new(12, n), "sum" => 0.1, "count" => n } } }
+    }
+    server.record_heartbeat!(vitals: beat.(1))
+    server.record_heartbeat!(vitals: beat.(5))
+    expect(server.reload.vitals.keys).not_to include("host_traffic", "traffic_bounds")
+    expect(RequestAggregate.find_by(app_record_id: app.id).count_2xx).to eq(4)
+  end
+
   it "marks the host degraded when docker is down" do
     server.record_heartbeat!(vitals: { "docker" => "down", "disk_used_pct" => 10.0 }, agent_version: "0.1.0")
     expect(server.reload.heartbeat_status).to eq("degraded")
