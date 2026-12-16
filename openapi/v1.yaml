@@ -2637,12 +2637,26 @@ paths:
       description: App UUID or name
       required: true
     get:
-      summary: 24h request monitor (totals, buckets, slowest requests)
+      summary: 24h request monitor (totals, buckets, slowest requests) plus a
+        traffic series for the chosen range, open traffic alerts and the alerts
+        switch
       operationId: apps.monitor
       tags:
       - apps
       security:
       - bearer: []
+      parameters:
+      - name: range
+        in: query
+        required: false
+        description: 'Series range: 24h (5-minute points, default), 7d or 30d (hourly
+          points). Unknown values mean 24h.'
+        schema:
+          type: string
+          enum:
+          - 24h
+          - 7d
+          - 30d
       responses:
         '200':
           description: monitor
@@ -2672,6 +2686,56 @@ paths:
                     type: array
                     items:
                       type: object
+                  range:
+                    type: string
+                    enum:
+                    - 24h
+                    - 7d
+                    - 30d
+                  series:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        t:
+                          type: string
+                          format: date-time
+                        count_2xx:
+                          type: integer
+                        count_3xx:
+                          type: integer
+                        error_4xx:
+                          type: integer
+                        error_5xx:
+                          type: integer
+                        p50_ms:
+                          type: integer
+                          nullable: true
+                        p95_ms:
+                          type: integer
+                          nullable: true
+                          description: 10000 means over 10 s
+                        asleep_or_waking:
+                          type: boolean
+                        gap:
+                          type: boolean
+                  open_alerts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        kind:
+                          type: string
+                          enum:
+                          - errors_high
+                          - slow
+                        opened_at:
+                          type: string
+                          format: date-time
+                        trigger:
+                          type: object
+                  traffic_alerts_enabled:
+                    type: boolean
         '404':
           description: unknown app, or an app of a team the caller does not belong
             to

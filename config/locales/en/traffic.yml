@@ -1,0 +1,10 @@
+en:
+  traffic_mailer:
+    subject:
+      app_errors_high: "[Wokku] Errors are spiking on %{app}"
+      app_slow: "[Wokku] %{app} got slower"
+      app_traffic_recovered: "[Wokku] %{app} is back to normal"
+    alert:
+      since_deploy: "Since deploy v%{version}"
+      releases: "Releases"
+      monitor: "Open Monitor"

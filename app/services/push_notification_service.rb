@@ -8,7 +8,10 @@ class PushNotificationService
     "resource_high_cpu" => "High CPU Alert",
     "resource_high_memory" => "High Memory Alert",
     "app_down" => "App Down",
-    "app_recovered" => "App Recovered"
+    "app_recovered" => "App Recovered",
+    "app_errors_high" => "Errors Spiking",
+    "app_slow" => "App Slow",
+    "app_traffic_recovered" => "Traffic Back to Normal"
   }.freeze
 
   CATEGORIES = {
@@ -21,7 +24,10 @@ class PushNotificationService
     "resource_high_cpu" => "alert",
     "resource_high_memory" => "alert",
     "app_down" => "alert",
-    "app_recovered" => "alert"
+    "app_recovered" => "alert",
+    "app_errors_high" => "alert",
+    "app_slow" => "alert",
+    "app_traffic_recovered" => "alert"
   }.freeze
 
   def initialize(notification, deploy, event, context = nil)
@@ -141,6 +147,8 @@ class PushNotificationService
       "#{app_name} is DOWN#{reason_message.present? ? ": #{reason_message}" : ""}"
     when "app_recovered"
       "#{app_name} is back up"
+    when *Traffic::Message::EVENTS
+      Traffic::Message.body(@event, @context.stringify_keys)
     else
       "#{app_name}: #{@event.humanize}"
     end

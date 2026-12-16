@@ -124,3 +124,8 @@ production:
     class: ErrorIssuesPruneJob
     schedule: every day at 4:10am
     queue: default
+
+  traffic_alerts:
+    class: TrafficAlertsJob
+    schedule: "1-59/5 * * * *"
+    queue: default

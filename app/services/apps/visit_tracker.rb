@@ -35,6 +35,8 @@ module Apps
       Rails.cache.increment(probe_key(app), 1, expires_in: 1.day)
     end
 
+    def self.peek_probes(app) = Rails.cache.read(probe_key(app), raw: true).to_i
+
     def self.take_probes(app)
       probes = Rails.cache.read(probe_key(app), raw: true).to_i
       Rails.cache.decrement(probe_key(app), probes) if probes.positive?

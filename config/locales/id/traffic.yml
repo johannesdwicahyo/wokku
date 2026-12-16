@@ -1,0 +1,10 @@
+id:
+  traffic_mailer:
+    subject:
+      app_errors_high: "[Wokku] Error melonjak di %{app}"
+      app_slow: "[Wokku] %{app} jadi lebih lambat"
+      app_traffic_recovered: "[Wokku] %{app} sudah normal lagi"
+    alert:
+      since_deploy: "Sejak deploy v%{version}"
+      releases: "Rilis"
+      monitor: "Buka Monitor"

@@ -17,6 +17,11 @@ RSpec.describe "GET /api/v1/apps/:id/monitor", type: :request do
     expect(body["totals"]["req_count"]).to eq(0)
   end
 
+  it "passes the range through" do
+    get "/api/v1/apps/#{app_record.id}/monitor", params: { range: "7d" }, headers: headers
+    expect(::Api::V1::Serializers::AppMonitor).to have_received(:new).with(app_record, range: "7d")
+  end
+
   it "returns 401 without a token" do
     get "/api/v1/apps/#{app_record.id}/monitor"
     expect(response).to have_http_status(:unauthorized)

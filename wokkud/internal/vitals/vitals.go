@@ -14,6 +14,15 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// HostTraffic is one host's cumulative Caddy status-class counts and request
+// duration histogram (cumulative per le, aligned to TrafficBounds plus +Inf).
+type HostTraffic struct {
+	Classes map[string]int64 `json:"classes"`
+	Buckets []int64          `json:"buckets"`
+	Sum     float64          `json:"sum"`
+	Count   int64            `json:"count"`
+}
+
 type Vitals struct {
 	DiskUsedPct         float64                  `json:"disk_used_pct"`
 	DiskFreeGB          float64                  `json:"disk_free_gb"`
@@ -27,6 +36,8 @@ type Vitals struct {
 	Swarm               string                   `json:"swarm,omitempty"`                 // raw Docker Swarm.LocalNodeState, e.g. "active" — B5a adopt guard
 	VolumeUsage         map[string]int64         `json:"volume_usage,omitempty"`          // per-resource data dir → bytes, hourly (Task 9)
 	HostRequests        map[string]int64         `json:"host_requests,omitempty"`         // hostname → cumulative Caddy request count (wake-on-request)
+	HostTraffic         map[string]HostTraffic   `json:"host_traffic,omitempty"`          // hostname → status classes + duration histogram (request metrics)
+	TrafficBounds       []float64                `json:"traffic_bounds,omitempty"`        // histogram bounds (seconds) for HostTraffic.Buckets
 	AppStats            map[string]ContainerStat `json:"app_stats,omitempty"`             // Swarm service → live CPU/memory, ~1/min (app metrics without SSH)
 }
 

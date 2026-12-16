@@ -32,6 +32,31 @@ RSpec.describe Api::V1::Serializers::AppMonitor do
       expect(result[:buckets].size).to eq(2)
     end
 
+    it "keeps the old keys and adds range, series, open alerts and the alerts flag" do
+      create(:request_aggregate, app_record: app, bucket_start: RequestAggregate.bucket_for(10.minutes.ago), count_2xx: 4)
+      alert = create(:app_traffic_alert, app_record: app, kind: "slow", opened_at: 5.minutes.ago, trigger: { "p95_ms" => [ 4000 ] })
+      create(:app_traffic_alert, app_record: app, opened_at: 2.hours.ago, closed_at: 1.hour.ago)
+
+      result = described_class.new(app, range: "7d").call
+      expect(result.keys).to include(:app_id, :window_seconds, :totals, :buckets, :recent_slow,
+        :range, :series, :open_alerts, :traffic_alerts_enabled)
+      expect(result[:range]).to eq("7d")
+      expect(result[:series].first).to include(:t, :count_2xx, :count_3xx, :error_4xx, :error_5xx, :p50_ms, :p95_ms, :asleep_or_waking, :gap)
+      expect(result[:open_alerts]).to eq([ { kind: "slow", opened_at: alert.opened_at, trigger: { "p95_ms" => [ 4000 ] } } ])
+      expect(result[:traffic_alerts_enabled]).to be(true)
+      expect(described_class.new(app).call[:range]).to eq("24h")
+    end
+
+    it "computes window p95 from merged histograms, not the max bucket p95" do
+      fast = Array.new(12, 0).tap { _1[4] = 1900 }  # 50-100 ms
+      slow = Array.new(12, 0).tap { _1[8] = 100 }   # 1-2.5 s
+      create(:request_aggregate, app_record: app, bucket_start: RequestAggregate.bucket_for(10.minutes.ago),
+        req_count: 1900, count_2xx: 1900, p95_ms: 100, duration_buckets: fast)
+      create(:request_aggregate, app_record: app, bucket_start: RequestAggregate.bucket_for(20.minutes.ago),
+        req_count: 100, count_2xx: 100, p95_ms: 2000, duration_buckets: slow)
+      expect(described_class.new(app).call[:totals][:p95_ms]).to eq(100)
+    end
+
     it "includes up to 10 recent slow samples from the last hour" do
       15.times do |i|
         RequestSample.create!(server: app.server, app_record: app, ts: i.minutes.ago,

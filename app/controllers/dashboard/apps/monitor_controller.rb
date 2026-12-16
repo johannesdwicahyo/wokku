@@ -1,19 +1,24 @@
 module Dashboard
   module Apps
     # Per-app HTTP-request monitor page at /dashboard/apps/:app_id/monitor.
-    # Reads RequestAggregate rows (5-min buckets) populated by
-    # Apps::VisitTracker from the host heartbeat.
+    # Reads RequestAggregate rows (5-min buckets) populated from the host
+    # heartbeat; ?range=24h|7d|30d picks the window (unknown → 24h).
     class MonitorController < BaseController
       before_action :set_app
-
-      WINDOW = 24.hours
 
       def show
         authorize @app, :show?
 
-        @since = Time.current - WINDOW
+        @range = Traffic::Series.range(params[:range])
+        @window = Traffic::Series::RANGES.fetch(@range)
+        @since = Time.current - @window
         @buckets = RequestAggregate.for_app(@app).since(@since).asc_t.to_a
         @latest  = @buckets.last
+        @series = Traffic::Series.call(@app, range: @range)
+        @alerts = @app.app_traffic_alerts.where("closed_at IS NULL OR closed_at > ?", @since).order(:opened_at).to_a
+        @open_alerts = @alerts.select { _1.closed_at.nil? }
+        @deploys = Release.joins(:deploy).where(app_record_id: @app.id, deploys: { finished_at: @since.. })
+                          .pluck("deploys.finished_at", :version)
         @recent_slow = RequestSample.for_app(@app).since(1.hour.ago)
                                      .where.not(response_time_ms: nil)
                                      .slow.limit(10)
@@ -33,16 +38,12 @@ module Dashboard
         req_count = buckets.sum(&:req_count)
         err_4xx   = buckets.sum(&:error_4xx)
         err_5xx   = buckets.sum(&:error_5xx)
-        # Window-level p95 is approximated by the max of per-bucket p95s.
-        # True percentile would require re-aggregating samples; the bucket
-        # p95 is close enough for an at-a-glance number.
-        p95 = buckets.map(&:p95_ms).compact.max
-        rpm = (req_count.to_f / (WINDOW / 60)).round(1)
+        rpm = (req_count.to_f / (@window / 60)).round(1)
 
         {
           req_count: req_count,
           rpm: rpm,
-          p95_ms: p95,
+          p95_ms: Traffic::Series.percentile(buckets, 0.95),
           error_rate: req_count.zero? ? 0.0 : (err_4xx + err_5xx).to_f / req_count,
           error_4xx: err_4xx,
           error_5xx: err_5xx

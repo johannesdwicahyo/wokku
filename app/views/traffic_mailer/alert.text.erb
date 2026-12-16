@@ -1,0 +1,7 @@
+<%= @body %>
+<% if @ctx["deploy_version"] %>
+<%= t(".since_deploy", version: @ctx["deploy_version"]) %>: <%= @ctx["deploy_url"] %>
+<% end %><% Array(@ctx["issues"]).each do |i| %>
+<%= i["title"] %>: <%= i["url"] %>
+<% end %>
+<%= t(".monitor") %>: <%= @ctx["monitor_url"] %>

@@ -1,0 +1,13 @@
+<div class="wk-container">
+  <div class="wk-header">
+    <h1>// <%= @event %>()</h1>
+    <h2><%= @app.name %></h2>
+  </div>
+  <div class="wk-body">
+    <p><%= @body %></p>
+    <% if @ctx["deploy_version"] %><p><%= t(".since_deploy", version: @ctx["deploy_version"]) %> <a href="<%= @ctx["deploy_url"] %>"><%= t(".releases") %></a></p><% end %>
+    <% Array(@ctx["issues"]).each do |i| %><p><a href="<%= i["url"] %>"><%= i["title"] %></a></p><% end %>
+    <p><a href="<%= @ctx["monitor_url"] %>" class="wk-cta"><%= t(".monitor") %></a></p>
+  </div>
+  <div class="wk-footer">Wokku</div>
+</div>

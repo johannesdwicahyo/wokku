@@ -253,7 +253,7 @@ module Api
       def monitor
         app = find_app
         authorize app, :show?
-        render json: ::Api::V1::Serializers::AppMonitor.new(app).call
+        render json: ::Api::V1::Serializers::AppMonitor.new(app, range: params[:range]).call
       end
 
       def vitals

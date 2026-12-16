@@ -5,8 +5,9 @@ module Api
         WINDOW = 24.hours
         SLOW_LIMIT = 10
 
-        def initialize(app)
+        def initialize(app, range: nil)
           @app = app
+          @range = Traffic::Series.range(range)
         end
 
         def call
@@ -21,7 +22,11 @@ module Api
             window_seconds: WINDOW.to_i,
             totals: totals(buckets),
             buckets: buckets.map { |b| serialize_bucket(b) },
-            recent_slow: recent_slow.map { |s| serialize_sample(s) }
+            recent_slow: recent_slow.map { |s| serialize_sample(s) },
+            range: @range,
+            series: Traffic::Series.call(@app, range: @range),
+            open_alerts: @app.app_traffic_alerts.open.order(:opened_at).map { |a| { kind: a.kind, opened_at: a.opened_at, trigger: a.trigger } },
+            traffic_alerts_enabled: @app.traffic_alerts_enabled
           }
         end
 
@@ -36,8 +41,8 @@ module Api
           req_count = buckets.sum(&:req_count)
           err_4xx   = buckets.sum(&:error_4xx)
           err_5xx   = buckets.sum(&:error_5xx)
-          p95       = buckets.map(&:p95_ms).compact.max
-          p50       = buckets.map(&:p50_ms).compact.max
+          p95       = Traffic::Series.percentile(buckets, 0.95)
+          p50       = Traffic::Series.percentile(buckets, 0.5)
           rpm       = (req_count.to_f / (WINDOW.to_f / 60)).round(2)
           error_rate = req_count.zero? ? 0.0 : (err_4xx + err_5xx).to_f / req_count
 

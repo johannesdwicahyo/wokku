@@ -7,7 +7,7 @@ class Notification < ApplicationRecord
   validates :channel, presence: true
   validates :events, presence: true
 
-  DEFAULT_PUSH_EVENTS = %w[app_down app_recovered app_crashed deploy_failed backup_failed].freeze
+  DEFAULT_PUSH_EVENTS = %w[app_down app_recovered app_crashed deploy_failed backup_failed app_errors_high app_slow app_traffic_recovered].freeze
 
   # First phone registered -> on-call push for each of the user's teams that
   # has no push rule yet. Teams that configured their own keep it (a deleted rule is

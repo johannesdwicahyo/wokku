@@ -120,6 +120,7 @@ class AppRecord < ApplicationRecord
   has_many :log_blocks, dependent: :delete_all
   has_many :error_issues, dependent: :delete_all
   has_many :error_events, dependent: :delete_all
+  has_many :app_traffic_alerts, dependent: :delete_all
   has_many :log_drains, dependent: :destroy
   has_many :request_samples, dependent: :delete_all
   has_many :request_aggregates, dependent: :delete_all

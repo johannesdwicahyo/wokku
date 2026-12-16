@@ -1,0 +1,14 @@
+<%# Shared chart overlays: flagged points (grey), alert periods (red), deploy markers (vN). %>
+<% @series.each do |pt| %>
+  <% next unless pt[:asleep_or_waking] || pt[:gap] %>
+  <rect data-flagged x="<%= x_of.call(pt[:t]) %>" y="0" width="<%= bar_w %>" height="<%= chart_h %>" fill="currentColor" opacity="0.15" class="text-dim" />
+<% end %>
+<% @alerts.each do |a| %>
+  <% x1 = x_of.call(a.opened_at); x2 = x_of.call(a.closed_at || Time.current) %>
+  <rect data-alert-period x="<%= x1 %>" y="0" width="<%= [ x2 - x1, 1 ].max %>" height="<%= chart_h %>" fill="currentColor" opacity="0.12" class="text-danger" />
+<% end %>
+<% @deploys.each do |finished_at, version| %>
+  <% x = x_of.call(finished_at) %>
+  <line x1="<%= x %>" x2="<%= x %>" y1="0" y2="<%= chart_h %>" stroke="currentColor" stroke-dasharray="2 3" class="text-accent" />
+  <text x="<%= x + 2 %>" y="10" font-size="10" fill="currentColor" class="text-accent">v<%= version %></text>
+<% end %>

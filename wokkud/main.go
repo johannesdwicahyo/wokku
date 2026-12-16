@@ -168,7 +168,7 @@ func beat(ctx context.Context, mon *dockermon.Monitor, client *control.Client, b
 		v.Swarm = mon.SwarmStatus(ctx)
 	}
 	v.VolumeUsage = volumeCache.Get(time.Now())
-	v.HostRequests = rtr.HostRequests(ctx)
+	v.HostRequests, v.HostTraffic, v.TrafficBounds = rtr.Traffic(ctx)
 	v.AppStats = appStatsCache.Get(time.Now())
 	resp, err := client.PostHeartbeat(v, lc.TaskStates(ctx))
 	if err != nil {
