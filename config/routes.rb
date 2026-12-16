@@ -104,6 +104,7 @@ Rails.application.routes.draw do
       # by Vector-shipped RequestAggregate buckets. Distinct from the
       # `metrics` page (which shows CPU/memory container stats).
       resource :monitor, only: [ :show ], module: "apps", controller: "monitor"
+      resource :traffic_settings, only: [ :update ], module: "apps", controller: "traffic_settings"
       resource :performance, only: [ :show ], module: "apps", controller: "performance" do
         post :rotate_token
       end
