@@ -1435,6 +1435,9 @@ paths:
                   - resource_high_memory
                   - app_down
                   - app_recovered
+                  - app_errors_high
+                  - app_slow
+                  - app_traffic_recovered
                 until:
                   type: string
                   format: date-time
@@ -2637,9 +2640,8 @@ paths:
       description: App UUID or name
       required: true
     get:
-      summary: 24h request monitor (totals, buckets, slowest requests) plus a
-        traffic series for the chosen range, open traffic alerts and the alerts
-        switch
+      summary: 24h request monitor (totals, buckets, slowest requests) plus a traffic
+        series for the chosen range, open traffic alerts and the alerts switch
       operationId: apps.monitor
       tags:
       - apps
