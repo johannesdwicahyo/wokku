@@ -49,7 +49,7 @@
         <% Traffic::Series::RANGES.each_key do |r| %>
           <%= link_to r, dashboard_app_monitor_path(@app, range: r),
                 "aria-current": (r == @range ? "page" : nil),
-                class: "px-2 py-1 rounded-sm border #{r == @range ? 'border-ink text-ink font-bold' : 'border-line text-dim hover:text-ink'}" %>
+                class: "px-2 py-1 rounded-sm border #{r == @range ? 'border-line-strong text-ink font-bold' : 'border-line text-dim hover:text-ink'}" %>
         <% end %>
       </nav>
       <%= link_to "← Back to app", dashboard_app_path(@app), class: "text-xs text-dim hover:text-ink" %>

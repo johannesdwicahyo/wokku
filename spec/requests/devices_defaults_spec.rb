@@ -19,7 +19,7 @@ RSpec.describe "Device registration push defaults", type: :request do
     team.notifications.where(channel: :push).delete_all
     register("tok-a")
     rule = team.notifications.find_by(channel: :push)
-    expect(rule.events).to match_array(%w[app_down app_recovered app_crashed deploy_failed backup_failed])
+    expect(rule.events).to match_array(%w[app_down app_recovered app_crashed deploy_failed backup_failed app_errors_high app_slow app_traffic_recovered])
   end
 
   it "does not add a second rule for a second device or override an existing one" do
