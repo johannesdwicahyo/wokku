@@ -156,6 +156,14 @@ class Server < ApplicationRecord
       Rails.logger.warn("record_heartbeat! task fan-out: #{e.class}: #{e.message}")
     end
 
+    # Status-class + latency deltas → 5-minute buckets. Runs before
+    # VisitTracker so peek_probes sees the counter before take_probes drains it.
+    begin
+      Apps::TrafficTracker.call(self, vitals["host_traffic"], vitals["traffic_bounds"])
+    rescue StandardError => e
+      Rails.logger.warn("record_heartbeat! traffic tracking: #{e.class}: #{e.message}")
+    end
+
     # Wake-on-request: Caddy per-host request counters → last_request_at.
     # Same contract as the blocks above: never break the beat.
     begin

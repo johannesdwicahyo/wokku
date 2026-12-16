@@ -14,6 +14,7 @@ RSpec.describe WakeAppJob, type: :job do
     expect(Lifecycle::Ops).to receive(:converge!).with(have_attributes(id: app.id))
     described_class.perform_now(app.id)
     expect(app.reload).to be_running
+    expect(app.woke_at).to be_within(5.seconds).of(Time.current)
   end
 
   it "does nothing when app is not sleeping" do
