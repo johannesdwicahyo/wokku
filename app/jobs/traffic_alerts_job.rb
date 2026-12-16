@@ -18,6 +18,8 @@ class TrafficAlertsJob < ApplicationJob
   private
 
   def deliver(app, alert, event)
-    Rails.logger.info("traffic-alert transition: #{alert.kind} #{event} #{app.name}")
+    Traffic::Notifier.call(alert, event)
+  rescue StandardError => e
+    Rails.logger.warn "TrafficAlertsJob: deliver #{alert.kind} #{event} #{app.id} failed: #{e.class}: #{e.message}"
   end
 end

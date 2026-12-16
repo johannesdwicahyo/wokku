@@ -56,6 +56,8 @@ class NotifyJob < ApplicationJob
       "#{app_name} was auto-stopped after crash-looping — deploy a fix to restart it"
     when "image_scan_critical"
       ImageScans::Message.body(context)
+    when *Traffic::Message::EVENTS
+      Traffic::Message.body(event, (context || {}).stringify_keys)
     when "backup_completed"
       "#{app_name} backup completed"
     when "backup_failed"
@@ -156,8 +158,8 @@ class NotifyJob < ApplicationJob
 
   def slack_color_for(event)
     case event
-    when "deploy_succeeded", "app_created", "app_recovered", "scheduled_task_recovered"        then "good"     # green
-    when "deploy_failed", "app_crashed", "image_scan_critical", "backup_failed", "resource_high_cpu", "resource_high_memory", "app_down", "scheduled_task_failing" then "danger"   # red
+    when "deploy_succeeded", "app_created", "app_recovered", "scheduled_task_recovered", "app_traffic_recovered" then "good"     # green
+    when "deploy_failed", "app_crashed", "image_scan_critical", "backup_failed", "resource_high_cpu", "resource_high_memory", "app_down", "scheduled_task_failing", "app_errors_high", "app_slow" then "danger"   # red
     when "deploy_started"                          then "#3b82f6"  # blue
     when "app_deleted", "daily_debit_summary"      then "warning"  # yellow
     end
@@ -165,8 +167,8 @@ class NotifyJob < ApplicationJob
 
   def discord_color_for(event)
     case event
-    when "deploy_succeeded", "app_created", "app_recovered", "scheduled_task_recovered"        then 0x22c55e # green
-    when "deploy_failed", "app_crashed", "image_scan_critical", "backup_failed", "resource_high_cpu", "resource_high_memory", "app_down", "scheduled_task_failing" then 0xef4444 # red
+    when "deploy_succeeded", "app_created", "app_recovered", "scheduled_task_recovered", "app_traffic_recovered" then 0x22c55e # green
+    when "deploy_failed", "app_crashed", "image_scan_critical", "backup_failed", "resource_high_cpu", "resource_high_memory", "app_down", "scheduled_task_failing", "app_errors_high", "app_slow" then 0xef4444 # red
     when "deploy_started"                          then 0x3b82f6 # blue
     when "app_deleted", "daily_debit_summary"      then 0xeab308 # yellow
     end

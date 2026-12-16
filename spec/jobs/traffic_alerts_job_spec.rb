@@ -17,13 +17,19 @@ RSpec.describe TrafficAlertsJob do
 
   it "evaluates apps with recent buckets or an open alert, and is idempotent" do
     allow(Traffic::Evaluate).to receive(:call).and_call_original
-    allow(Rails.logger).to receive(:info)
+    allow(Traffic::Notifier).to receive(:call)
     described_class.perform_now
     expect(Traffic::Evaluate).to have_received(:call).with(active, now: now)
     expect(Traffic::Evaluate).to have_received(:call).with(alerted, now: now)
     expect(Traffic::Evaluate).not_to have_received(:call).with(stale, now: anything)
-    expect(Rails.logger).to have_received(:info).with("traffic-alert transition: errors_high opened #{active.name}")
+    expect(Traffic::Notifier).to have_received(:call).with(having_attributes(kind: "errors_high", app_record: active), :opened)
     expect { described_class.perform_now }.not_to change(AppTrafficAlert, :count)
+  end
+
+  it "logs and continues when a delivery raises" do
+    allow(Traffic::Notifier).to receive(:call).and_raise("smtp down")
+    expect { described_class.perform_now }.not_to raise_error
+    expect(AppTrafficAlert.open_for(active, "errors_high")).to be_present
   end
 
   it "keeps going when one app fails" do
