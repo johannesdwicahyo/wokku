@@ -92,6 +92,15 @@ RSpec.describe "Dashboard::Apps::Monitor", type: :request do
     it "shows hourly points for 7d" do
       get dashboard_app_monitor_path(app_record, range: "7d")
       expect(response.body).to include("last 7 days · hourly points")
+      expect(bar_width).to be_within(0.01).of(960 * 3600.0 / 7.days)
+    end
+
+    def bar_width = Capybara.string(response.body).first("svg[data-chart=requests] rect")[:width].to_f
+
+    it "draws 24h request bars one 5-minute step wide" do
+      get dashboard_app_monitor_path(app_record)
+      expect(bar_width).to be > 1
+      expect(bar_width).to be_within(0.01).of(960 * 300.0 / 24.hours)
     end
 
     it "falls back to 24h for an unknown range" do

@@ -14,8 +14,9 @@
   chart_w = 960
   chart_h = 120
   step = @range == "24h" ? RequestAggregate::BUCKET_SECONDS.seconds : 1.hour
-  x_of = ->(t) { (((t - @since) / @window) * chart_w).clamp(0, chart_w).round(1) }
-  bar_w = [ (step / @window * chart_w).round(2), 0.5 ].max
+  x_of = ->(t) { (((t - @since).to_f / @window.to_f) * chart_w).clamp(0, chart_w).round(1) }
+  # Float math: Duration / Duration divides integers (300 / 86400 == 0).
+  bar_w = [ (step.to_f / @window.to_f * chart_w).round(2), 0.5 ].max
   mid_x = ->(pt) { (x_of.call(pt[:t]) + bar_w / 2).round(1) }
   totals_of = ->(pt) { pt[:count_2xx] + pt[:count_3xx] + pt[:error_4xx] + pt[:error_5xx] }
 
