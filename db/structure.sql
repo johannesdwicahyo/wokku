@@ -226,7 +226,11 @@ CREATE TABLE public.app_records (
     errors_month character varying(7),
     errors_monthly_count integer DEFAULT 0 NOT NULL,
     errors_email_enabled boolean DEFAULT true NOT NULL,
-    errors_project_id bigint NOT NULL
+    errors_project_id bigint NOT NULL,
+    traffic_alerts_enabled boolean DEFAULT true,
+    woke_at timestamp(6) without time zone,
+    traffic_seen jsonb,
+    traffic_seen_at timestamp(6) without time zone
 );
 
 
@@ -247,6 +251,23 @@ CREATE SEQUENCE public.app_records_errors_project_id_seq
 --
 
 ALTER SEQUENCE public.app_records_errors_project_id_seq OWNED BY public.app_records.errors_project_id;
+
+
+--
+-- Name: app_traffic_alerts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.app_traffic_alerts (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    app_record_id uuid NOT NULL,
+    kind character varying NOT NULL,
+    opened_at timestamp(6) without time zone NOT NULL,
+    closed_at timestamp(6) without time zone,
+    notified_at timestamp(6) without time zone,
+    trigger jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL
+);
 
 
 --
@@ -1109,7 +1130,13 @@ CREATE TABLE public.request_aggregates (
     error_4xx integer DEFAULT 0 NOT NULL,
     error_5xx integer DEFAULT 0 NOT NULL,
     bytes_sent_total bigint DEFAULT 0 NOT NULL,
-    created_at timestamp(6) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    created_at timestamp(6) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    count_2xx integer DEFAULT 0 NOT NULL,
+    count_3xx integer DEFAULT 0 NOT NULL,
+    duration_buckets integer[] DEFAULT '{}'::integer[] NOT NULL,
+    duration_sum double precision DEFAULT 0.0,
+    asleep_or_waking boolean DEFAULT false,
+    gap boolean DEFAULT false
 );
 
 
@@ -1238,7 +1265,8 @@ CREATE TABLE public.servers (
     wokkud_errors_enabled boolean DEFAULT false NOT NULL,
     errors_host character varying,
     errors_status jsonb,
-    errors_status_at timestamp(6) without time zone
+    errors_status_at timestamp(6) without time zone,
+    traffic_alerts_enabled boolean DEFAULT false
 );
 
 
@@ -2099,6 +2127,14 @@ ALTER TABLE ONLY public.app_databases
 
 ALTER TABLE ONLY public.app_records
     ADD CONSTRAINT app_records_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: app_traffic_alerts app_traffic_alerts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.app_traffic_alerts
+    ADD CONSTRAINT app_traffic_alerts_pkey PRIMARY KEY (id);
 
 
 --
@@ -3050,6 +3086,20 @@ CREATE UNIQUE INDEX index_servers_on_ingest_token_digest ON public.servers USING
 --
 
 CREATE UNIQUE INDEX index_app_records_on_vitals_ingest_token ON public.app_records USING btree (vitals_ingest_token) WHERE (vitals_ingest_token IS NOT NULL);
+
+
+--
+-- Name: index_app_traffic_alerts_on_app_record_id_and_opened_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_app_traffic_alerts_on_app_record_id_and_opened_at ON public.app_traffic_alerts USING btree (app_record_id, opened_at);
+
+
+--
+-- Name: index_app_traffic_alerts_one_open_per_kind; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_app_traffic_alerts_one_open_per_kind ON public.app_traffic_alerts USING btree (app_record_id, kind) WHERE (closed_at IS NULL);
 
 
 --
@@ -4384,6 +4434,14 @@ ALTER TABLE ONLY public.log_drains
 
 
 --
+-- Name: app_traffic_alerts fk_rails_db50c78753; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.app_traffic_alerts
+    ADD CONSTRAINT fk_rails_db50c78753 FOREIGN KEY (app_record_id) REFERENCES public.app_records(id) ON DELETE CASCADE;
+
+
+--
 -- Name: app_transfers fk_rails_09e4f6d1c3; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5206,6 +5264,8 @@ ALTER TABLE ONLY public.dyno_allocations
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261217000002'),
+('20261217000001'),
 ('20261216000003'),
 ('20261216000002'),
 ('20261216000001'),
