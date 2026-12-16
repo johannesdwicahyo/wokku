@@ -40,6 +40,14 @@ Wokku checks every closed 5-minute bucket against fixed rules and tells your tea
 
 On the **Requests** page, next to **Traffic alerts: on**, click **Turn off** (team members and admins). This only stops the messages; the charts and alert history keep working. Click **Turn on** to get them again.
 
+**Self-hosting:** alerts are always evaluated, but sending is off per server until you turn it on. Until then the page shows **Traffic alerts: on (sending not enabled on this server yet)**. To enable it for a server:
+
+```bash
+cd /opt/wokku
+docker compose run web bin/rails runner \
+  'Server.find_by!(name: "my-server").update!(traffic_alerts_enabled: true)'
+```
+
 ## Turn on Web Vitals
 
 1. Open your app → **Performance** → **Vitals**.

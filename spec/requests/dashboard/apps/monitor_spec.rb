@@ -60,6 +60,21 @@ RSpec.describe "Dashboard::Apps::Monitor", type: :request do
       expect(page).not_to have_css("[data-traffic-alert-banner]")
     end
 
+    it "says sending is not enabled while the app's server has traffic alerts off" do
+      app_record.server.update_columns(traffic_alerts_enabled: false)
+      get dashboard_app_monitor_path(app_record)
+      expect(Capybara.string(response.body).text).to include("Traffic alerts: on (sending not enabled on this server yet)")
+      expect(Capybara.string(response.body)).to have_button("Turn off")
+    end
+
+    it "says plainly on when both the app and its server have traffic alerts on" do
+      app_record.server.update_columns(traffic_alerts_enabled: true)
+      get dashboard_app_monitor_path(app_record)
+      text = Capybara.string(response.body).text
+      expect(text).to include("Traffic alerts: on")
+      expect(text).not_to include("sending not enabled")
+    end
+
     it "shows the open-alert banner and shades the alert period" do
       create(:app_traffic_alert, app_record: app_record, kind: "slow", opened_at: 20.minutes.ago)
       get dashboard_app_monitor_path(app_record)

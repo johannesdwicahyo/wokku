@@ -40,6 +40,14 @@ Wokku mengecek setiap bucket 5 menit yang sudah selesai dengan aturan tetap, lal
 
 Di halaman **Requests**, di sebelah **Traffic alerts: on**, klik **Turn off** (anggota dan admin tim). Ini hanya menghentikan pesannya; grafik dan riwayat alert tetap jalan. Klik **Turn on** untuk menyalakannya lagi.
 
+**Self-host:** alert selalu dievaluasi, tapi pengirimannya mati per server sampai kamu menyalakannya. Selama itu halaman menampilkan **Traffic alerts: on (sending not enabled on this server yet)**. Untuk menyalakannya di satu server:
+
+```bash
+cd /opt/wokku
+docker compose run web bin/rails runner \
+  'Server.find_by!(name: "my-server").update!(traffic_alerts_enabled: true)'
+```
+
 ## Mengaktifkan Web Vitals
 
 1. Buka app kamu → **Performance** → **Vitals**.

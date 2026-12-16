@@ -65,7 +65,7 @@
   <% end %>
 
   <div class="flex items-center gap-3 text-xs text-ink-soft">
-    <span>Traffic alerts: <%= @app.traffic_alerts_enabled ? "on" : "off" %></span>
+    <span>Traffic alerts: <%= !@app.traffic_alerts_enabled ? "off" : @app.server&.traffic_alerts_enabled ? "on" : "on (sending not enabled on this server yet)" %></span>
     <% if policy(@app).update? %>
       <%= button_to (@app.traffic_alerts_enabled ? "Turn off" : "Turn on"), dashboard_app_traffic_settings_path(@app),
             method: :patch, params: { traffic_alerts_enabled: @app.traffic_alerts_enabled ? "0" : "1" },
