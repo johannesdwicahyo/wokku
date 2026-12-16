@@ -105,7 +105,7 @@ class NotifyJob < ApplicationJob
     return unless url.present?
 
     color = slack_color_for(event)
-    message = build_message(deploy, event, context)
+    message = slack_escape(build_message(deploy, event, context))
     fields = deploy_fields(deploy)
     dashboard_url = dashboard_link_for(deploy, event, context)
 
@@ -130,6 +130,10 @@ class NotifyJob < ApplicationJob
   rescue StandardError => e
     Rails.logger.warn("Slack notification failed: #{e.message}")
   end
+
+  # Message text can carry customer-controlled strings (e.g. error titles);
+  # Slack treats & < > as control characters (<!channel>, <url|x>).
+  def slack_escape(text) = text.to_s.gsub("&", "&amp;").gsub("<", "&lt;").gsub(">", "&gt;")
 
   # Discord webhooks accept an `embeds` array. Color is a base-10 int.
   def send_discord(notification, deploy, event, context = nil)
@@ -204,7 +208,7 @@ class NotifyJob < ApplicationJob
     url = "https://api.telegram.org/bot#{bot_token}/sendMessage"
     payload = {
       chat_id: chat_id,
-      text: build_message(deploy, event, context),
+      text: ERB::Util.html_escape(build_message(deploy, event, context)),
       parse_mode: "HTML"
     }
     post_json(url, payload)

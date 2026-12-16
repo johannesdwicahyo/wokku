@@ -101,4 +101,40 @@ RSpec.describe Traffic::Notifier do
     2.times { AddTrafficEventsToPushNotifications.new.up }
     expect(n.reload.events).to eq(%w[app_down app_errors_high app_slow app_traffic_recovered])
   end
+
+  describe "channels" do
+    let(:evil) { '<b>x</b><a href="http://evil"> <!channel> &' }
+    let(:ctx) { { "app_name" => "shop", "p95" => "3.8 s", "issues" => [ { "title" => evil } ] } }
+
+    def post_payload(channel, config)
+      n = Notification.create!(team: team, channel: channel, config: config, events: %w[app_slow])
+      posted = nil
+      allow_any_instance_of(NotifyJob).to receive(:post_json) { |_, _url, payload| posted = payload }
+      NotifyJob.perform_now(n.id, "app_slow", 0, ctx)
+      posted
+    end
+
+    it "escapes markup in Telegram text" do
+      text = post_payload(:telegram, { "bot_token" => "T", "chat_id" => "C" })[:text]
+      expect(text).to include("&lt;b&gt;x&lt;/b&gt;").and include("&lt;!channel&gt;")
+      expect(text).not_to include("<b>")
+    end
+
+    it "escapes control characters in Slack text" do
+      title = post_payload(:slack, { "url" => "https://hooks.slack.com/services/T/B/X" })[:attachments].first[:title]
+      expect(title).to include("&lt;!channel&gt;").and include("&amp;")
+      expect(title).not_to include("<!channel>")
+    end
+
+    it "delivers app_slow to a subscribed Slack/webhook row via fire_team_event" do
+      n = Notification.create!(team: team, channel: :webhook, config: { "url" => "https://example.com/h" }, events: %w[app_slow])
+      s = create(:app_traffic_alert, app_record: app, kind: "slow", trigger: { "p95_ms" => [ 3600, 3800 ] })
+      expect { described_class.call(s, :opened) }.to have_enqueued_job(NotifyJob).with(n.id, "app_slow", 0, hash_including("app_name" => "shop"))
+    end
+
+    it "appends the deploy link" do
+      body = Traffic::Message.body("app_slow", ctx.merge("deploy_version" => 7, "deploy_url" => "https://x/releases"))
+      expect(body).to include("Since deploy v7.").and include("Deploy: https://x/releases")
+    end
+  end
 end

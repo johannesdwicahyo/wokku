@@ -16,6 +16,7 @@ module Traffic
           "#{app} is back to normal (errors #{ctx['errors_pct']}, p95 #{ctx['p95']})."
         end
       base += " Since deploy v#{ctx['deploy_version']}." if ctx["deploy_version"]
+      base += " Deploy: #{ctx['deploy_url']}" if ctx["deploy_version"] && ctx["deploy_url"]
       issues = Array(ctx["issues"])
       base += " Recent errors: #{issues.map { |i| [ i['title'], i['url'] ].compact.join(' ') }.join('; ')}." if issues.any?
       base += " Monitor: #{ctx['monitor_url']}" if ctx["monitor_url"]
