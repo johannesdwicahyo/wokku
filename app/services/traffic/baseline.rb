@@ -8,7 +8,8 @@ module Traffic
     MIN_REQUESTS = 50
 
     def self.p95_ms(app, before:)
-      oldest = RequestAggregate.for_app(app).minimum(:bucket_start)
+      # Legacy rows carry only req_count; history starts at the first classified bucket.
+      oldest = RequestAggregate.for_app(app).where("count_2xx + count_3xx + error_4xx + error_5xx > 0").minimum(:bucket_start)
       return nil if oldest.nil? || oldest > before - MIN_HISTORY
 
       rows = RequestAggregate.for_app(app)

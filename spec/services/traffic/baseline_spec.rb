@@ -17,6 +17,12 @@ RSpec.describe Traffic::Baseline do
     expect(p95).to be_nil
   end
 
+  it "ignores legacy req_count-only rows when measuring history" do
+    create(:request_aggregate, app_record: app, bucket_start: before_t - 3.days, req_count: 500)
+    bucket(before_t - 2.hours, fast)
+    expect(p95).to be_nil
+  end
+
   it "is nil when no bucket qualifies" do
     bucket(before_t - 2.days, fast, asleep_or_waking: true)
     expect(p95).to be_nil
