@@ -23,6 +23,11 @@ type fakeSwarm struct {
 	entrypoints  map[string][]string        // image ref -> ENTRYPOINT; missing = inspect error
 	rollouts     map[string][]RolloutStatus // successive RolloutStatus answers per service; last repeats
 	reason       string                     // RolloutFailureReason answer
+	imageHC      map[string]bool            // image ref -> has its own HEALTHCHECK
+}
+
+func (f *fakeSwarm) ImageHasHealthcheck(ctx context.Context, ref string) (bool, error) {
+	return f.imageHC[ref], nil
 }
 
 func (f *fakeSwarm) RolloutFailureReason(ctx context.Context, name string, since time.Time) string {
@@ -388,7 +393,7 @@ func liveFromHashed(p ConvergeParams) []ServiceInfo {
 	out := liveFrom(p)
 	desired := p.serviceParams()
 	for i := range out {
-		out[i].SpecHash = p.specFor(out[i].Process, desired[out[i].Process], nil).SpecHash()
+		out[i].SpecHash = p.specFor(out[i].Process, desired[out[i].Process], nil, false).SpecHash()
 	}
 	return out
 }
@@ -727,5 +732,108 @@ func TestConvergeEnsuresNetworksBeforeUpdate(t *testing.T) {
 	}
 	if net < 0 || upd < 0 || net > upd {
 		t.Fatalf("want net:wokku-team-A before first update, calls = %v", f.calls)
+	}
+}
+
+// --- health-checked deploys (roadmap 3.10 item 4) ---
+
+// Golden hashes captured from the pre-health code: a service with no health
+// block must hash exactly as before, or every app on the host restarts.
+func TestSpecHashUnchangedWithoutHealth(t *testing.T) {
+	p := ConvergeParams{App: "shop", DeployID: "d1", PublishedPort: 30001, Networks: []string{"wokku-team-1"}}
+	sp := ServiceParams{Image: "reg/shop:1", Command: "bundle exec puma", Replicas: 2,
+		Env: map[string]string{"A": "1", "B": "2"}, MemoryMB: 512, CPU: 0.5, Public: true, TargetPort: 3000,
+		Mounts: []Mount{{Volume: "wokku-shop-data", Path: "/data"}}}
+	withProbe(t, true)
+	if got := p.specFor("web", sp, nil, false).SpecHash(); got != "95dfae66dd8e904491a3f381eec84b5c56e47a03d977eb9336042e9bd0f9771a" {
+		t.Fatalf("exec-form hash changed: %s", got)
+	}
+	if got := p.specFor("web", sp, []string{"/bin/sh", "-c"}, true).SpecHash(); got != "d482dc2436b3cb68af1cc0d0152e16d8c8decd4493891dd2d193e0f70e4d68af" {
+		t.Fatalf("shell-form hash changed: %s", got)
+	}
+}
+
+func withProbe(t *testing.T, installed bool) {
+	t.Helper()
+	old := probeInstalled
+	probeInstalled = func() bool { return installed }
+	t.Cleanup(func() { probeInstalled = old })
+}
+
+func healthParams(h *HealthParams) (ConvergeParams, ServiceParams) {
+	return ConvergeParams{App: "a", PublishedPort: 30001},
+		ServiceParams{Image: "img", Replicas: 1, Public: true, TargetPort: 3000, Health: h}
+}
+
+func TestHealthAutoBuildsExecCheck(t *testing.T) {
+	withProbe(t, true)
+	p, sp := healthParams(&HealthParams{Mode: "auto", Port: 3000, Host: "a.wokku.app"})
+	spec := p.specFor("web", sp, nil, false)
+	hc := spec.Healthcheck
+	want := []string{"CMD", "/.wokku/wokku-probe", "probe", "--port", "3000", "--mode", "auto", "--host", "a.wokku.app"}
+	if hc == nil || !reflect.DeepEqual(hc.Test, want) {
+		t.Fatalf("test = %+v", hc)
+	}
+	if hc.IntervalSec != 30 || hc.TimeoutSec != 10 || hc.Retries != 3 || hc.StartPeriodSec != 300 || !spec.ProbeMount {
+		t.Fatalf("timings/mount wrong: %+v mount=%v", hc, spec.ProbeMount)
+	}
+}
+
+func TestHealthPathMode(t *testing.T) {
+	withProbe(t, true)
+	p, sp := healthParams(&HealthParams{Mode: "path", Path: "/up", Port: 3000, Host: "a.wokku.app"})
+	got := p.specFor("web", sp, nil, false).Healthcheck.Test
+	want := []string{"CMD", "/.wokku/wokku-probe", "probe", "--port", "3000", "--mode", "path", "--path", "/up", "--host", "a.wokku.app"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestHealthOffOrNoProbeOrNoPortSkipsCheck(t *testing.T) {
+	withProbe(t, true)
+	for _, h := range []*HealthParams{{Mode: "off", Port: 3000}, {Mode: "auto"}} {
+		p, sp := healthParams(h)
+		if s := p.specFor("web", sp, nil, false); s.Healthcheck != nil || s.ProbeMount {
+			t.Fatalf("%+v: want no check, got %+v", h, s.Healthcheck)
+		}
+	}
+	withProbe(t, false)
+	p, sp := healthParams(&HealthParams{Mode: "path", Path: "/up", Port: 3000})
+	if s := p.specFor("web", sp, nil, false); s.Healthcheck != nil || s.ProbeMount {
+		t.Fatal("probe binary missing on host: must not ship a check that cannot run")
+	}
+}
+
+func TestTemplateHealthcheckWins(t *testing.T) {
+	withProbe(t, true)
+	p, sp := healthParams(&HealthParams{Mode: "path", Path: "/up", Port: 3000})
+	tmpl := &Healthcheck{Test: []string{"CMD-SHELL", "curl -f localhost:3000"}, IntervalSec: 10}
+	sp.Healthcheck = tmpl
+	spec := p.specFor("web", sp, nil, false)
+	if spec.Healthcheck != tmpl || spec.ProbeMount {
+		t.Fatalf("template must win: %+v mount=%v", spec.Healthcheck, spec.ProbeMount)
+	}
+}
+
+func TestImageHealthcheckWinsOverAuto(t *testing.T) {
+	withProbe(t, true)
+	f := &fakeSwarm{imageHC: map[string]bool{"img": true}}
+	p, sp := healthParams(&HealthParams{Mode: "auto", Port: 3000})
+	p.Services = map[string]ServiceParams{"web": sp}
+	if _, err := Converge(context.Background(), f, p); err != nil {
+		t.Fatal(err)
+	}
+	if s := f.createdSpec("wokku-a-web"); s.Healthcheck != nil || s.ProbeMount {
+		t.Fatalf("image HEALTHCHECK must win over auto: %+v", s.Healthcheck)
+	}
+
+	f = &fakeSwarm{imageHC: map[string]bool{"img": true}}
+	sp.Health = &HealthParams{Mode: "path", Path: "/up", Port: 3000}
+	p.Services = map[string]ServiceParams{"web": sp}
+	if _, err := Converge(context.Background(), f, p); err != nil {
+		t.Fatal(err)
+	}
+	if s := f.createdSpec("wokku-a-web"); s.Healthcheck == nil || !s.ProbeMount {
+		t.Fatal("owner path must win over the image HEALTHCHECK")
 	}
 }

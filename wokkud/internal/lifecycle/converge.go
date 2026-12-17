@@ -13,7 +13,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"os"
+	"strconv"
+	"sync"
 	"time"
+
+	"wokku.cloud/wokkud/internal/probe"
 )
 
 // JobTask is one task of a run-job service, terminal states included.
@@ -52,6 +58,9 @@ type swarmAPI interface {
 	// ImageEntrypoint returns the image's ENTRYPOINT; an error (image not
 	// local) means "unknown" and callers fall back to exec form.
 	ImageEntrypoint(ctx context.Context, ref string) ([]string, error)
+	// ImageHasHealthcheck reports whether the image declares its own
+	// HEALTHCHECK; an error means "unknown" and callers treat it as false.
+	ImageHasHealthcheck(ctx context.Context, ref string) (bool, error)
 	// JobTasks returns ALL tasks of one service by name, terminal states
 	// included (TaskList deliberately drops terminal history; a finished
 	// job's Complete/Failed task is exactly what stack.run polls for).
@@ -109,6 +118,10 @@ type ServiceSpec struct {
 	// condition none, wokku.run label instead of wokku.managed. omitempty is
 	// LOAD-BEARING — Job=false must not change existing services' SpecHash.
 	Job bool `json:"job,omitempty"`
+
+	// ProbeMount bind-mounts probe.Dir read-only at /.wokku so our exec-form
+	// health check can run wokku-probe. omitempty keeps old hashes.
+	ProbeMount bool `json:"probe_mount,omitempty"`
 }
 
 // SpecHash is the change-detection fingerprint stored as a service label.
@@ -170,6 +183,53 @@ type ServiceParams struct {
 	TargetPort  int               `json:"target_port"`
 	Mounts      []Mount           `json:"mounts,omitempty"`
 	Healthcheck *Healthcheck      `json:"healthcheck,omitempty"`
+	// Health asks for our probe-based check; absent = unchanged behaviour.
+	Health *HealthParams `json:"health,omitempty"`
+}
+
+// HealthParams is the wire `health` block: which check wokku-probe runs.
+type HealthParams struct {
+	Mode string `json:"mode"` // "auto" | "path" | "off"
+	Path string `json:"path,omitempty"`
+	Port int    `json:"port"`
+	Host string `json:"host,omitempty"`
+}
+
+// probeTarget is where probe.Dir is mounted inside the container.
+const probeTarget = "/.wokku"
+
+// probeInstalled reports whether wokku-probe exists on this host (a var so
+// tests can control it). A check that can't run would fail every deploy.
+var probeInstalled = func() bool {
+	_, err := os.Stat(probe.Dir + "/wokku-probe")
+	return err == nil
+}
+
+var probeMissingLog sync.Once
+
+// probeHealthcheck applies the precedence rule — template healthcheck >
+// owner path/off > the image's own HEALTHCHECK > auto — and returns our
+// check, or nil to leave the service as it would be without `health`.
+func probeHealthcheck(sp ServiceParams, imageHasHC bool) *Healthcheck {
+	h := sp.Health
+	if sp.Healthcheck != nil || h == nil || h.Port == 0 {
+		return nil
+	}
+	if (h.Mode != "auto" && h.Mode != "path") || (h.Mode == "auto" && imageHasHC) {
+		return nil
+	}
+	if !probeInstalled() {
+		probeMissingLog.Do(func() { log.Printf("lifecycle: %s/wokku-probe missing; skipping health checks", probe.Dir) })
+		return nil
+	}
+	test := []string{"CMD", probeTarget + "/wokku-probe", "probe", "--port", strconv.Itoa(h.Port), "--mode", h.Mode}
+	if h.Mode == "path" {
+		test = append(test, "--path", h.Path)
+	}
+	if h.Host != "" {
+		test = append(test, "--host", h.Host)
+	}
+	return &Healthcheck{Test: test, IntervalSec: 30, TimeoutSec: 10, Retries: 3, StartPeriodSec: 300}
 }
 
 // ConvergeParams is decoded straight from a stack.converge op's params by the
@@ -364,13 +424,22 @@ func Converge(ctx context.Context, s swarmAPI, p ConvergeParams) (*ConvergeResul
 	}
 	var rolling []rollout
 	entrypoints := map[string][]string{}
+	imageHCs := map[string]bool{}
 	for name, sp := range desired {
 		ep, seen := entrypoints[sp.Image]
 		if !seen {
 			ep, _ = s.ImageEntrypoint(ctx, sp.Image) // unknown → nil → exec form
 			entrypoints[sp.Image] = ep
 		}
-		spec := p.specFor(name, sp, ep)
+		hasHC := false
+		if sp.Health != nil && sp.Health.Mode == "auto" && sp.Healthcheck == nil {
+			var seen bool
+			if hasHC, seen = imageHCs[sp.Image]; !seen {
+				hasHC, _ = s.ImageHasHealthcheck(ctx, sp.Image) // unknown → ours
+				imageHCs[sp.Image] = hasHC
+			}
+		}
+		spec := p.specFor(name, sp, ep, hasHC)
 		cur, exists := liveByProc[name]
 		if !exists {
 			if err := ensureNetworks(); err != nil {
@@ -457,7 +526,7 @@ func (p ConvergeParams) serviceParams() map[string]ServiceParams {
 
 // specFor builds the desired ServiceSpec for one service. Only the service
 // marked Public publishes a port — pre-B5b this was hardcoded to proc == "web".
-func (p ConvergeParams) specFor(name string, sp ServiceParams, entrypoint []string) ServiceSpec {
+func (p ConvergeParams) specFor(name string, sp ServiceParams, entrypoint []string, imageHasHC bool) ServiceSpec {
 	command, args := processCommand(entrypoint, sp.Command)
 	spec := ServiceSpec{
 		Name:        ServiceName(p.App, name),
@@ -474,6 +543,10 @@ func (p ConvergeParams) specFor(name string, sp ServiceParams, entrypoint []stri
 		Networks:    p.Networks,
 		Mounts:      sp.Mounts,
 		Healthcheck: sp.Healthcheck,
+	}
+	if hc := probeHealthcheck(sp, imageHasHC); hc != nil {
+		spec.Healthcheck = hc
+		spec.ProbeMount = true
 	}
 	if sp.Public && p.PublishedPort != 0 {
 		spec.PublishedPort = p.PublishedPort

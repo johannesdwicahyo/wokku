@@ -12,6 +12,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/docker/docker/api/types/container"
@@ -20,9 +21,12 @@ import (
 	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/swarm"
+	"github.com/docker/docker/api/types/versions"
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/jsonmessage"
 	"github.com/docker/docker/pkg/stdcopy"
+
+	"wokku.cloud/wokkud/internal/probe"
 )
 
 // Fixed rollout policy (spec §3.2) — same for every wokku service.
@@ -40,6 +44,20 @@ const (
 
 type realSwarmAPI struct {
 	cli *client.Client
+
+	apiOnce    sync.Once
+	apiVersion string // daemon API version, read once; "" = unknown
+}
+
+// daemonAPI reads the daemon's API version once; failure leaves it "",
+// which buildSpec treats as an old daemon (the safe shape).
+func (r *realSwarmAPI) daemonAPI(ctx context.Context) string {
+	r.apiOnce.Do(func() {
+		if v, err := r.cli.ServerVersion(ctx); err == nil {
+			r.apiVersion = v.APIVersion
+		}
+	})
+	return r.apiVersion
 }
 
 // NewSwarmAPI builds the real Docker-SDK-backed swarmAPI, same construction as
@@ -82,7 +100,7 @@ func (r *realSwarmAPI) ServiceList(ctx context.Context, appLabel string) ([]Serv
 }
 
 func (r *realSwarmAPI) ServiceCreate(ctx context.Context, spec ServiceSpec) error {
-	_, err := r.cli.ServiceCreate(ctx, buildSpec(spec), swarm.ServiceCreateOptions{})
+	_, err := r.cli.ServiceCreate(ctx, buildSpec(spec, r.daemonAPI(ctx)), swarm.ServiceCreateOptions{})
 	return err
 }
 
@@ -93,7 +111,7 @@ func (r *realSwarmAPI) ServiceUpdate(ctx context.Context, name string, spec Serv
 	if err != nil {
 		return err
 	}
-	sp := buildSpec(spec)
+	sp := buildSpec(spec, r.daemonAPI(ctx))
 	if forceRestart {
 		// Bump ForceUpdate past the live value so Swarm restarts tasks even
 		// when the spec is otherwise identical.
@@ -120,6 +138,7 @@ func (r *realSwarmAPI) RolloutStatus(ctx context.Context, name string) (RolloutS
 type failedTask struct {
 	Err, Message string
 	Unhealthy    bool
+	OurProbe     bool   // the failing check was wokku-probe, not the image's
 	HealthOutput string // last health-check log output
 	ExitCode     int
 	OOMKilled    bool
@@ -139,6 +158,9 @@ func oneLine(s string, max int) string {
 // env or logs.
 func formatRolloutReason(tasks []failedTask) string {
 	for _, t := range tasks {
+		if t.Unhealthy && t.OurProbe {
+			return oneLine("the app didn't answer its health check: "+t.HealthOutput, 200)
+		}
 		if t.Unhealthy {
 			out := oneLine(t.HealthOutput, 120)
 			if out == "" {
@@ -190,6 +212,9 @@ func (r *realSwarmAPI) RolloutFailureReason(ctx context.Context, name string, si
 			continue
 		}
 		ft := failedTask{Err: t.Status.Err, Message: t.Status.Message}
+		if cs := t.Spec.ContainerSpec; cs != nil && cs.Healthcheck != nil {
+			ft.OurProbe = isOurProbe(cs.Healthcheck.Test)
+		}
 		if cs := t.Status.ContainerStatus; cs != nil {
 			ft.ExitCode = cs.ExitCode
 			if cs.ContainerID != "" {
@@ -210,6 +235,11 @@ func (r *realSwarmAPI) RolloutFailureReason(ctx context.Context, name string, si
 		failed = append(failed, ft)
 	}
 	return formatRolloutReason(failed)
+}
+
+// isOurProbe reports whether a health-check Test runs our mounted wokku-probe.
+func isOurProbe(test []string) bool {
+	return len(test) > 1 && test[1] == probeTarget+"/wokku-probe"
 }
 
 func (r *realSwarmAPI) ServiceRemove(ctx context.Context, name string) error {
@@ -313,6 +343,15 @@ func (r *realSwarmAPI) ImageEntrypoint(ctx context.Context, ref string) ([]strin
 	return img.Config.Entrypoint, nil
 }
 
+func (r *realSwarmAPI) ImageHasHealthcheck(ctx context.Context, ref string) (bool, error) {
+	img, err := r.cli.ImageInspect(ctx, ref)
+	if err != nil {
+		return false, err
+	}
+	c := img.Config
+	return c != nil && c.Healthcheck != nil && len(c.Healthcheck.Test) > 0 && c.Healthcheck.Test[0] != "NONE", nil
+}
+
 func (r *realSwarmAPI) ImageTagPush(ctx context.Context, localRef, registryRef string) error {
 	if err := r.cli.ImageTag(ctx, localRef, registryRef); err != nil {
 		return err
@@ -335,8 +374,9 @@ func drainPushStream(rc io.Reader) error {
 }
 
 // buildSpec maps the narrow ServiceSpec to the full Docker swarm.ServiceSpec,
-// applying the fixed §3.2 rollout/restart/publish policy.
-func buildSpec(s ServiceSpec) swarm.ServiceSpec {
+// applying the fixed §3.2 rollout/restart/publish policy. apiVersion is the
+// daemon's API version ("" = unknown, treated as < 1.44).
+func buildSpec(s ServiceSpec, apiVersion string) swarm.ServiceSpec {
 	labels := map[string]string{
 		labelManaged:  "true",
 		labelApp:      s.App,
@@ -421,6 +461,11 @@ func buildSpec(s ServiceSpec) swarm.ServiceSpec {
 		}
 		spec.TaskTemplate.ContainerSpec.Mounts = ms
 	}
+	if s.ProbeMount {
+		spec.TaskTemplate.ContainerSpec.Mounts = append(spec.TaskTemplate.ContainerSpec.Mounts, mount.Mount{
+			Type: mount.TypeBind, Source: probe.Dir, Target: probeTarget, ReadOnly: true,
+		})
+	}
 	if hc := s.Healthcheck; hc != nil {
 		spec.TaskTemplate.ContainerSpec.Healthcheck = &container.HealthConfig{
 			Test:        hc.Test,
@@ -428,6 +473,13 @@ func buildSpec(s ServiceSpec) swarm.ServiceSpec {
 			Timeout:     time.Duration(hc.TimeoutSec) * time.Second,
 			Retries:     hc.Retries,
 			StartPeriod: time.Duration(hc.StartPeriodSec) * time.Second,
+		}
+		if s.ProbeMount { // our check: probe fast while starting, so a ready app rolls in seconds
+			if apiVersion != "" && versions.GreaterThanOrEqualTo(apiVersion, "1.44") {
+				spec.TaskTemplate.ContainerSpec.Healthcheck.StartInterval = 2 * time.Second
+			} else { // daemon can't do StartInterval: a short interval instead
+				spec.TaskTemplate.ContainerSpec.Healthcheck.Interval = 5 * time.Second
+			}
 		}
 	}
 	if res := resourceReqs(s); res != nil {
