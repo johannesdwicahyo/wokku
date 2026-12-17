@@ -9,6 +9,6 @@ class AddHealthCheckColumns < ActiveRecord::Migration[8.1]
       t.datetime :health_check_fallback_at
       t.string :health_check_fallback_reason
     end
-    add_column :servers, :auto_healthchecks_enabled, :boolean, default: false
+    add_column :servers, :auto_healthchecks_enabled, :boolean, default: false, null: false
   end
 end

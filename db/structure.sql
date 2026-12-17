@@ -1274,7 +1274,7 @@ CREATE TABLE public.servers (
     errors_status jsonb,
     errors_status_at timestamp(6) without time zone,
     traffic_alerts_enabled boolean DEFAULT false,
-    auto_healthchecks_enabled boolean DEFAULT false
+    auto_healthchecks_enabled boolean DEFAULT false NOT NULL
 );
 
 
