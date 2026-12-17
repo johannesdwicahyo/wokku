@@ -109,3 +109,13 @@ func TestInstallAtomic(t *testing.T) {
 		t.Fatalf("mode %v content %q", fi.Mode(), b)
 	}
 }
+
+func TestNetnsArgs(t *testing.T) {
+	got := strings.Join(netnsArgs(42, Opts{Port: 3000, Mode: "path", Path: "/up", Host: "a.wokku.app"}), " ")
+	if want := "-t 42 -n " + Dir + "/wokku-probe probe --port 3000 --mode path --path /up --host a.wokku.app"; got != want {
+		t.Fatalf("got %q", got)
+	}
+	if got := strings.Join(netnsArgs(1, Opts{Port: 80, Mode: "auto"}), " "); strings.Contains(got, "--path") || strings.Contains(got, "--host") {
+		t.Fatalf("auto without host: %q", got)
+	}
+}

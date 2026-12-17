@@ -27,6 +27,7 @@ type Event struct {
 	ContainerID string    `json:"container_id"`
 	ExitCode    int       `json:"exit_code"`
 	OOMKilled   bool      `json:"oom_killed"`
+	Unhealthy   bool      `json:"unhealthy,omitempty"` // killed by a failing health check
 	ExitedAt    time.Time `json:"exited_at"`
 	LogExcerpt  string    `json:"log_excerpt"`
 }

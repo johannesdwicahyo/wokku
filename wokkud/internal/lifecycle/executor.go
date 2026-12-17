@@ -219,6 +219,9 @@ func (d *dispatchRunner) run(ctx context.Context, op *queuedOp) {
 		if errors.Is(err, ErrRolloutFailed) {
 			code = ErrCodeRolloutFailed
 		}
+		if errors.Is(err, ErrHealthCheckUnsuitable) {
+			code = ErrCodeHealthCheckUnsuitable
+		}
 		if errors.Is(err, ErrRunTimeout) {
 			code = ErrCodeRunTimeout
 		}

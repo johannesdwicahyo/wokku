@@ -159,7 +159,7 @@ func oneLine(s string, max int) string {
 func formatRolloutReason(tasks []failedTask) string {
 	for _, t := range tasks {
 		if t.Unhealthy && t.OurProbe {
-			return oneLine("the app didn't answer its health check: "+t.HealthOutput, 200)
+			return oneLine(ourProbeReason+t.HealthOutput, 200)
 		}
 		if t.Unhealthy {
 			out := oneLine(t.HealthOutput, 120)
@@ -235,6 +235,27 @@ func (r *realSwarmAPI) RolloutFailureReason(ctx context.Context, name string, si
 		failed = append(failed, ft)
 	}
 	return formatRolloutReason(failed)
+}
+
+// ProbeRunningTask probes the first running task of the service from the
+// host, inside its container's netns.
+func (r *realSwarmAPI) ProbeRunningTask(ctx context.Context, name string, hp HealthParams) (bool, string, error) {
+	f := filters.NewArgs(filters.Arg("service", name), filters.Arg("desired-state", "running"))
+	tasks, err := r.cli.TaskList(ctx, swarm.TaskListOptions{Filters: f})
+	if err != nil {
+		return false, "", err
+	}
+	for _, t := range tasks {
+		if t.Status.State != swarm.TaskStateRunning || t.Status.ContainerStatus == nil {
+			continue
+		}
+		c, err := r.cli.ContainerInspect(ctx, t.Status.ContainerStatus.ContainerID)
+		if err != nil || c.State == nil || c.State.Pid == 0 {
+			continue
+		}
+		return probe.InNetns(ctx, c.State.Pid, probe.Opts{Port: hp.Port, Mode: hp.Mode, Path: hp.Path, Host: hp.Host})
+	}
+	return false, "", fmt.Errorf("%s: no running task to probe", name)
 }
 
 // isOurProbe reports whether a health-check Test runs our mounted wokku-probe.

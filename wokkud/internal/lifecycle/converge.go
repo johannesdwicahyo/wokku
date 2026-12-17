@@ -16,6 +16,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -67,6 +68,9 @@ type swarmAPI interface {
 	JobTasks(ctx context.Context, serviceName string) ([]JobTask, error)
 	// ServiceLogs returns the combined stdout+stderr of a service's tasks.
 	ServiceLogs(ctx context.Context, serviceName string) (string, error)
+	// ProbeRunningTask runs wokku-probe with hp inside the netns of the
+	// service's running task (after a rollback: the old version).
+	ProbeRunningTask(ctx context.Context, serviceName string, hp HealthParams) (ok bool, line string, err error)
 }
 
 // Mount is one persistent volume attachment. Named Docker volumes, not host
@@ -284,6 +288,20 @@ var ErrRolloutFailed = errors.New("new version did not start; Swarm kept the pre
 // ErrCodeRolloutFailed is the control-plane error_code for ErrRolloutFailed.
 const ErrCodeRolloutFailed = "rollout_failed"
 
+// ErrHealthCheckUnsuitable: our check failed the new version AND the version
+// Swarm rolled back to — the check doesn't suit the app, the code isn't broken.
+var ErrHealthCheckUnsuitable = errors.New("health check doesn't suit this app: the running version fails it too; Swarm kept the previous version")
+
+// ErrCodeHealthCheckUnsuitable is the control-plane error_code for ErrHealthCheckUnsuitable.
+const ErrCodeHealthCheckUnsuitable = "health_check_unsuitable"
+
+// ourProbeReason prefixes a rollout reason when wokku-probe (not the image's
+// HEALTHCHECK) marked the new tasks unhealthy.
+const ourProbeReason = "the app didn't answer its health check: "
+
+// probeOldTimeout bounds the old-version probe after a rollback.
+const probeOldTimeout = 15 * time.Second
+
 // Rollout wait knobs (vars for tests). rolloutGrace bounds the wait for an
 // update that never shows a fresh UpdateStatus — Swarm had nothing to roll.
 var (
@@ -321,6 +339,26 @@ func waitRollout(ctx context.Context, s swarmAPI, name string, since time.Time) 
 		case <-time.After(rolloutPoll):
 		}
 	}
+}
+
+// unsuitableCheck turns a rollback caused by OUR probe into
+// ErrHealthCheckUnsuitable when the rolled-back (old) version fails the same
+// probe. Any doubt (image check, other cause, probe error, old passes) keeps
+// the original ErrRolloutFailed — a broken deploy must never look unsuitable.
+func unsuitableCheck(ctx context.Context, s swarmAPI, name string, hp *HealthParams, err error) error {
+	if hp == nil || !errors.Is(err, ErrRolloutFailed) || !strings.Contains(err.Error(), "— reason: "+ourProbeReason) {
+		return err
+	}
+	pctx, cancel := context.WithTimeout(ctx, probeOldTimeout)
+	defer cancel()
+	ok, line, perr := s.ProbeRunningTask(pctx, name, *hp)
+	if perr != nil || ok {
+		if perr != nil {
+			log.Printf("wokkud: probe old version of %s: %v", name, perr)
+		}
+		return err
+	}
+	return fmt.Errorf("%s: %w — reason: %s", name, ErrHealthCheckUnsuitable, line)
 }
 
 // rolls reports whether an update replaces running tasks (a rolling update
@@ -419,8 +457,9 @@ func Converge(ctx context.Context, s swarmAPI, p ConvergeParams) (*ConvergeResul
 	}
 
 	type rollout struct {
-		name  string
-		since time.Time
+		name   string
+		since  time.Time
+		health *HealthParams // set when the new spec runs our probe
 	}
 	var rolling []rollout
 	entrypoints := map[string][]string{}
@@ -470,7 +509,11 @@ func Converge(ctx context.Context, s swarmAPI, p ConvergeParams) (*ConvergeResul
 			}
 			res.Updated = append(res.Updated, spec.Name)
 			if rolls(cur, spec, p.Restart) {
-				rolling = append(rolling, rollout{spec.Name, since})
+				r := rollout{name: spec.Name, since: since}
+				if spec.ProbeMount {
+					r.health = sp.Health
+				}
+				rolling = append(rolling, r)
 			}
 		}
 	}
@@ -478,7 +521,7 @@ func Converge(ctx context.Context, s swarmAPI, p ConvergeParams) (*ConvergeResul
 	// Wait after all writes so an app's processes roll in parallel.
 	for _, r := range rolling {
 		if err := waitRollout(ctx, s, r.name, r.since); err != nil {
-			return res, err
+			return res, unsuitableCheck(ctx, s, r.name, r.health, err)
 		}
 	}
 

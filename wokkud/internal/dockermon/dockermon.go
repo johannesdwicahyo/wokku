@@ -27,7 +27,8 @@ const logTailLines = 200
 // api is the narrow slice of the Docker client buildEvent needs —
 // interface so tests run without a daemon.
 type api interface {
-	OOMKilled(ctx context.Context, id string) (bool, error)
+	// DeathState: OOM-killed, and whether the last health status was unhealthy.
+	DeathState(ctx context.Context, id string) (oom, unhealthy bool, err error)
 	LastLogs(ctx context.Context, id string, n int) (string, error)
 }
 
@@ -134,12 +135,12 @@ func handleDieEvent(ctx context.Context, a api, msg events.Message, onDeath func
 	}))
 }
 
-func (m *Monitor) OOMKilled(ctx context.Context, id string) (bool, error) {
+func (m *Monitor) DeathState(ctx context.Context, id string) (bool, bool, error) {
 	insp, err := m.cli.ContainerInspect(ctx, id)
-	if err != nil {
-		return false, err
+	if err != nil || insp.State == nil {
+		return false, false, err
 	}
-	return insp.State != nil && insp.State.OOMKilled, nil
+	return insp.State.OOMKilled, insp.State.Health != nil && insp.State.Health.Status == "unhealthy", nil
 }
 
 func (m *Monitor) LastLogs(ctx context.Context, id string, n int) (string, error) {
@@ -180,8 +181,8 @@ func buildEvent(ctx context.Context, a api, d dieInfo) control.Event {
 		ev.ExitedAt = time.Now()
 	}
 	// Best-effort enrichment: the container may already be removed.
-	if oom, err := a.OOMKilled(ctx, d.ContainerID); err == nil {
-		ev.OOMKilled = oom
+	if oom, unhealthy, err := a.DeathState(ctx, d.ContainerID); err == nil {
+		ev.OOMKilled, ev.Unhealthy = oom, unhealthy
 	}
 	if logs, err := a.LastLogs(ctx, d.ContainerID, logTailLines); err == nil {
 		ev.LogExcerpt = logs

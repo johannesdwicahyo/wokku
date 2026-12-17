@@ -11,7 +11,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -58,6 +60,31 @@ func Check(ctx context.Context, o Opts) (bool, string) {
 		return false, fmt.Sprintf("GET %s returned %d", path, resp.StatusCode)
 	}
 	return true, ""
+}
+
+// InNetns runs the host's wokku-probe inside the network namespace of process
+// pid (a container's init) via nsenter. A probe that ran and failed is
+// (false, line, nil); err means the probe could not be run at all.
+func InNetns(ctx context.Context, pid int, o Opts) (bool, string, error) {
+	out, err := exec.CommandContext(ctx, "nsenter", netnsArgs(pid, o)...).CombinedOutput()
+	line := strings.TrimSpace(string(out))
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && ctx.Err() == nil {
+		return false, line, nil
+	}
+	return err == nil, line, err
+}
+
+func netnsArgs(pid int, o Opts) []string {
+	args := []string{"-t", strconv.Itoa(pid), "-n", filepath.Join(Dir, "wokku-probe"), "probe",
+		"--port", strconv.Itoa(o.Port), "--mode", o.Mode}
+	if o.Mode == "path" {
+		args = append(args, "--path", o.Path)
+	}
+	if o.Host != "" {
+		args = append(args, "--host", o.Host)
+	}
+	return args
 }
 
 func shortCause(err error) string {

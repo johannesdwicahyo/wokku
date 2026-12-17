@@ -24,6 +24,15 @@ type fakeSwarm struct {
 	rollouts     map[string][]RolloutStatus // successive RolloutStatus answers per service; last repeats
 	reason       string                     // RolloutFailureReason answer
 	imageHC      map[string]bool            // image ref -> has its own HEALTHCHECK
+	probeOK      bool                       // ProbeRunningTask answer
+	probeLine    string
+	probeErr     error
+	probed       []HealthParams // ProbeRunningTask calls
+}
+
+func (f *fakeSwarm) ProbeRunningTask(ctx context.Context, name string, hp HealthParams) (bool, string, error) {
+	f.probed = append(f.probed, hp)
+	return f.probeOK, f.probeLine, f.probeErr
 }
 
 func (f *fakeSwarm) ImageHasHealthcheck(ctx context.Context, ref string) (bool, error) {
@@ -835,5 +844,63 @@ func TestImageHealthcheckWinsOverAuto(t *testing.T) {
 	}
 	if s := f.createdSpec("wokku-a-web"); s.Healthcheck == nil || !s.ProbeMount {
 		t.Fatal("owner path must win over the image HEALTHCHECK")
+	}
+}
+
+// ourCheckRollback: an auto-check app whose update Swarm rolled back.
+func ourCheckRollback(t *testing.T, f *fakeSwarm, imageHC bool) (ConvergeParams, error) {
+	t.Helper()
+	withProbe(t, true)
+	f.imageHC = map[string]bool{"img": imageHC}
+	f.live = []ServiceInfo{{Name: "wokku-a-web", App: "a", Process: "web", Image: "old", Replicas: 1, SpecHash: "old"}}
+	f.rollouts = map[string][]RolloutStatus{"wokku-a-web": {{State: "rollback_completed", StartedAt: time.Now(), Message: "rollback completed"}}}
+	p, sp := healthParams(&HealthParams{Mode: "auto", Port: 3000, Host: "a.wokku.app"})
+	p.Services = map[string]ServiceParams{"web": sp}
+	_, err := Converge(context.Background(), f, p)
+	return p, err
+}
+
+func TestRolloutFailOurCheckOldAlsoFails(t *testing.T) {
+	f := &fakeSwarm{reason: ourProbeReason + "no answer on port 3000 (connection refused)", probeLine: "no answer on port 3000 (connection refused)"}
+	_, err := ourCheckRollback(t, f, false)
+	if !errors.Is(err, ErrHealthCheckUnsuitable) || errors.Is(err, ErrRolloutFailed) {
+		t.Fatalf("err = %v, want ErrHealthCheckUnsuitable", err)
+	}
+	if !strings.HasPrefix(err.Error(), "wokku-a-web: ") || !strings.HasSuffix(err.Error(), " — reason: no answer on port 3000 (connection refused)") {
+		t.Fatalf("message shape: %q", err)
+	}
+	if want := (HealthParams{Mode: "auto", Port: 3000, Host: "a.wokku.app"}); len(f.probed) != 1 || f.probed[0] != want {
+		t.Fatalf("probed = %+v", f.probed)
+	}
+}
+
+func TestRolloutFailOurCheckOldPasses(t *testing.T) {
+	f := &fakeSwarm{reason: ourProbeReason + "no answer on port 3000 (timeout)", probeOK: true}
+	_, err := ourCheckRollback(t, f, false)
+	if !errors.Is(err, ErrRolloutFailed) || errors.Is(err, ErrHealthCheckUnsuitable) {
+		t.Fatalf("err = %v, want ErrRolloutFailed", err)
+	}
+	if len(f.probed) != 1 {
+		t.Fatalf("old version must be probed once, got %d", len(f.probed))
+	}
+}
+
+func TestRolloutFailImageCheckNoProbe(t *testing.T) {
+	f := &fakeSwarm{reason: "the app's own health check failed: boom (the image's HEALTHCHECK)"}
+	_, err := ourCheckRollback(t, f, true)
+	if !errors.Is(err, ErrRolloutFailed) || len(f.probed) != 0 {
+		t.Fatalf("err = %v probed = %d; image HEALTHCHECK must never trigger the probe", err, len(f.probed))
+	}
+	// Our check mounted but the task died for another reason: no probe either.
+	f = &fakeSwarm{reason: "exited with code 1"}
+	if _, err = ourCheckRollback(t, f, false); !errors.Is(err, ErrRolloutFailed) || len(f.probed) != 0 {
+		t.Fatalf("err = %v probed = %d", err, len(f.probed))
+	}
+}
+
+func TestProbeErrorTreatedAsRolloutFailed(t *testing.T) {
+	f := &fakeSwarm{reason: ourProbeReason + "no answer on port 3000 (timeout)", probeErr: errors.New("no running task")}
+	if _, err := ourCheckRollback(t, f, false); !errors.Is(err, ErrRolloutFailed) || errors.Is(err, ErrHealthCheckUnsuitable) {
+		t.Fatalf("err = %v, want ErrRolloutFailed", err)
 	}
 }

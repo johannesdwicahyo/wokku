@@ -7,9 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -105,9 +103,11 @@ func probeReportMain() int {
 				continue
 			}
 			// No wokku.domain label on the service: app name stands in as Host.
-			out, err := exec.CommandContext(ctx, "nsenter", "-t", strconv.Itoa(c.State.Pid), "-n",
-				probe.Dir+"/wokku-probe", "probe", "--port", strconv.Itoa(port), "--mode", "auto", "--host", app).CombinedOutput()
-			rows = append(rows, reportRow{App: app, OK: err == nil, Line: strings.TrimSpace(string(out))})
+			ok, line, err := probe.InNetns(ctx, c.State.Pid, probe.Opts{Port: port, Mode: "auto", Host: app})
+			if err != nil {
+				line = err.Error()
+			}
+			rows = append(rows, reportRow{App: app, OK: ok, Line: line})
 		}
 	}
 	fmt.Print(formatReport(rows))

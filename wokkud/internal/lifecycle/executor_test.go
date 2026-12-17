@@ -352,3 +352,20 @@ func TestTaskStates(t *testing.T) {
 		t.Fatalf("nil executor must report no tasks, got %v", states)
 	}
 }
+
+func TestDispatchMapsUnsuitableHealthCheck(t *testing.T) {
+	rr := &reportRecorder{}
+	srv := rr.server(t)
+	defer srv.Close()
+	f := &fakeSwarm{reason: ourProbeReason + "no answer on port 3000 (timeout)", probeLine: "no answer on port 3000 (timeout)"}
+	withProbe(t, true)
+	f.live = []ServiceInfo{{Name: "wokku-a-web", App: "a", Process: "web", Image: "old", Replicas: 1, SpecHash: "old"}}
+	f.rollouts = map[string][]RolloutStatus{"wokku-a-web": {{State: "rollback_completed", StartedAt: time.Now()}}}
+	_, sp := healthParams(&HealthParams{Mode: "auto", Port: 3000})
+	params, _ := json.Marshal(map[string]any{"published_port": 30001, "services": map[string]ServiceParams{"web": sp}})
+	d := &dispatchRunner{client: control.New(srv.URL, "tok", "0.7.0"), swarm: f}
+	d.run(context.Background(), &queuedOp{id: "op-hc", kind: "stack.converge", appName: "a", params: params, timeoutSeconds: 5})
+	if got := rr.last(t); got["status"] != "failed" || got["error_code"] != ErrCodeHealthCheckUnsuitable {
+		t.Fatalf("report = %v", got)
+	}
+}
