@@ -230,7 +230,13 @@ CREATE TABLE public.app_records (
     traffic_alerts_enabled boolean DEFAULT true,
     woke_at timestamp(6) without time zone,
     traffic_seen jsonb,
-    traffic_seen_at timestamp(6) without time zone
+    traffic_seen_at timestamp(6) without time zone,
+    health_check_mode character varying DEFAULT 'auto'::character varying NOT NULL,
+    health_check_path character varying,
+    health_check_passed_at timestamp(6) without time zone,
+    health_check_applied_at timestamp(6) without time zone,
+    health_check_fallback_at timestamp(6) without time zone,
+    health_check_fallback_reason character varying
 );
 
 
@@ -1266,7 +1272,8 @@ CREATE TABLE public.servers (
     errors_host character varying,
     errors_status jsonb,
     errors_status_at timestamp(6) without time zone,
-    traffic_alerts_enabled boolean DEFAULT false
+    traffic_alerts_enabled boolean DEFAULT false,
+    auto_healthchecks_enabled boolean DEFAULT false
 );
 
 
@@ -5264,6 +5271,7 @@ ALTER TABLE ONLY public.dyno_allocations
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261218000001'),
 ('20261217000003'),
 ('20261217000002'),
 ('20261217000001'),

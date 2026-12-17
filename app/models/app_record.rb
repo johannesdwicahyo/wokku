@@ -285,6 +285,10 @@ class AppRecord < ApplicationRecord
     uniqueness: { scope: :server_id },
     format: { with: /\A[a-z][a-z0-9-]*\z/, message: "must be lowercase alphanumeric with hyphens" },
     exclusion: { in: RESERVED_NAMES, message: "is reserved" }
+  HEALTH_CHECK_MODES = %w[auto path off].freeze
+  validates :health_check_mode, inclusion: { in: HEALTH_CHECK_MODES }
+  validates :health_check_path, presence: true, if: -> { health_check_mode == "path" }
+  validates :health_check_path, format: { with: %r{\A/[^\s]{0,199}\z} }, allow_blank: true
   validates :git_provider, inclusion: { in: SUPPORTED_GIT_PROVIDERS }, allow_nil: true
   # PR preview database: empty, snapshot of prod, or shared with prod.
   PREVIEW_DATABASE_STRATEGIES = %w[empty snapshot shared].freeze
@@ -300,6 +304,17 @@ class AppRecord < ApplicationRecord
   def preview_subdomain
     return nil unless is_preview? && parent_app && pr_number
     "#{parent_app.name}-pr-#{pr_number}"
+  end
+
+  # The `health` block for stack.converge's web service; nil = no health gate
+  # (flag off, mode off, no port, or the app brought its own healthcheck).
+  def health_params_for_converge
+    return unless server&.auto_healthchecks_enabled? && health_check_mode != "off"
+    return if container_port.nil? || healthcheck_json.present?
+    host = domains.reject { |d| d.wildcard? || d.managed_subdomain? }.map(&:hostname).min ||
+      "#{name}.#{Wokku.config.canonical_domain}"
+    { "mode" => health_check_mode, "path" => (health_check_path if health_check_mode == "path"),
+      "port" => container_port, "host" => host }.compact
   end
 
   def preview_hostname

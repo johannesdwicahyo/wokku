@@ -154,6 +154,7 @@ module Lifecycle
           svc["target_port"] = app.container_port
           svc["mounts"] = app.mounts_for_converge if app.mounts_for_converge.any?
           svc["healthcheck"] = app.healthcheck_json if app.healthcheck_json.present?
+          svc["health"] = app.health_params_for_converge
         end
         h[proc] = svc.compact
       end
@@ -180,7 +181,10 @@ module Lifecycle
       # arrives a little late is still recognised.
       mark_expected_exit!(app, timeout.seconds + EXPECTED_EXIT_GRACE)
       begin
-        issue!(app, "stack.converge", params, wait: wait, timeout: timeout)
+        issue!(app, "stack.converge", params, wait: wait, timeout: timeout).tap do
+          # wait: true only returns on success; the gate was in force from here on.
+          app.update_column(:health_check_applied_at, Time.current) if wait && services.dig("web", "health")
+        end
       ensure
         mark_expected_exit!(app, EXPECTED_EXIT_GRACE) if wait
       end
