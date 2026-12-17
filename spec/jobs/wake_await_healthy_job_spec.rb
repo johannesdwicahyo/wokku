@@ -34,7 +34,7 @@ RSpec.describe WakeAwaitHealthyJob, type: :job do
   it "at the deadline routes anyway and schedules the final check when not passed" do
     app.update!(live_containers: [ web.merge("state" => "starting") ])
     expect { described_class.perform_now(app.id, 1.second.ago.iso8601) }
-      .to have_enqueued_job(described_class).with(app.id, anything, true).at(woke + 420.seconds)
+      .to have_enqueued_job(described_class).with(app.id, anything, String).at(woke + 420.seconds)
     expect(app.reload).to be_running
   end
 
@@ -45,17 +45,29 @@ RSpec.describe WakeAwaitHealthyJob, type: :job do
   end
 
   describe "final check" do
-    it "falls back and restarts when the check still has not passed" do
+    let(:stamp) { woke.iso8601(6) }
+
+    before { app.update!(status: :running, woke_at: woke) }
+
+    it "falls back and restarts when still running from the same wake and not passed" do
       expect(Apps::HealthCheckFallback).to receive(:call).with(have_attributes(id: app.id), reason: /7 minutes/)
       expect(Lifecycle::Ops).to receive(:converge!).with(have_attributes(id: app.id), restart: true)
-      described_class.perform_now(app.id, deadline, true)
+      described_class.perform_now(app.id, deadline, stamp)
     end
 
-    it "no-ops when passed, off, or already fallen back" do
-      expect(Apps::HealthCheckFallback).not_to receive(:call)
-      [ { health_check_passed_at: Time.current }, { health_check_mode: "off" }, { health_check_fallback_at: Time.current } ].each do |attrs|
+    {
+      "passed" => { health_check_passed_at: Time.current },
+      "off" => { health_check_mode: "off" },
+      "already fallen back" => { health_check_fallback_at: Time.current },
+      "suspended/sleeping" => { status: :sleeping },
+      "stopped" => { status: :stopped },
+      "woken again since" => { woke_at: Time.current }
+    }.each do |label, attrs|
+      it "no-ops when #{label}" do
         app.update!(attrs)
-        described_class.perform_now(app.id, deadline, true)
+        expect(Apps::HealthCheckFallback).not_to receive(:call)
+        expect(Lifecycle::Ops).not_to receive(:converge!)
+        described_class.perform_now(app.id, deadline, stamp)
       end
     end
   end

@@ -25,6 +25,12 @@ RSpec.describe WakeAppJob, type: :job do
     expect(app.woke_at).to be_within(5.seconds).of(Time.current)
   end
 
+  it "clears the woke_at stamp when the converge fails so a retry is not blocked" do
+    allow(Lifecycle::Ops).to receive(:converge!).and_raise(Lifecycle::Ops::Busy.new(app))
+    described_class.perform_now(app.id)
+    expect(app.reload.woke_at).to be_nil
+  end
+
   it "does not wake again while an await is in progress" do
     app.update!(woke_at: 30.seconds.ago)
     expect(Lifecycle::Ops).not_to receive(:converge!)

@@ -12,6 +12,7 @@ class WakeAppJob < ApplicationJob
 
     # woke_at is stamped before the converge so "fresh heartbeat" compares control-plane clocks.
     now = Time.current
+    previous_woke_at = app.woke_at
     app.update!(woke_at: now)
 
     # Converge back to the app's process_scales formation via wokkud.
@@ -23,6 +24,8 @@ class WakeAppJob < ApplicationJob
       app.update!(status: :running, last_request_at: now)
     end
   rescue Lifecycle::Ops::Failed, Lifecycle::Ops::Timeout, Lifecycle::Ops::Busy, Lifecycle::Ops::RunNotAllowed, ArgumentError => e
+    # Failed wake: don't let the stamped woke_at block a retry via the early return.
+    app.update_columns(woke_at: previous_woke_at) if app && now
     Rails.logger.error("WakeAppJob: Failed to wake #{app&.name}: #{e.class}: #{e.message}")
   end
 end
