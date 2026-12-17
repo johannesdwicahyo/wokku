@@ -52,6 +52,26 @@ RSpec.describe Lifecycle::Ops, "health check fallback" do
     expect(issued.size).to eq(1)
   end
 
+  it "re-raises when the app already fell back once" do
+    app.update!(health_check_fallback_at: 1.day.ago)
+    expect { described_class.converge!(app) }.to raise_error(described_class::Failed)
+    expect(issued.size).to eq(1)
+  end
+
+  it "still falls back and retries when the app has an unrelated invalid attribute" do
+    app.update_columns(name: "Not Valid!", swarm_port: 20_500) # port preset: converge itself saves it with update!
+    described_class.converge!(app)
+    expect(app.reload.health_check_mode).to eq("off")
+    expect(issued.size).to eq(2)
+  end
+
+  it "still retries when the email can't be sent" do
+    allow(HealthCheckMailer).to receive(:fallback).and_raise("smtp down")
+    described_class.converge!(app)
+    expect(app.reload.health_check_mode).to eq("off")
+    expect(issued.size).to eq(2)
+  end
+
   it "raises the retry's own failure" do
     allow(described_class).to receive(:issue!).and_wrap_original do |m, *a, **kw|
       op = m.call(*a, **kw.merge(wait: false))

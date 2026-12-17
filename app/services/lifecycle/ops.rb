@@ -62,7 +62,8 @@ module Lifecycle
     def self.converge!(app, **args)
       converge_once!(app, **args)
     rescue Failed => e
-      raise unless e.op&.error_code == "health_check_unsuitable" && app.health_check_mode == "auto" && app.health_check_passed_at.nil?
+      raise unless e.op&.error_code == "health_check_unsuitable" && app.health_check_mode == "auto" &&
+                   app.health_check_passed_at.nil? && app.health_check_fallback_at.nil?
       error = e.op.error.to_s
       Apps::HealthCheckFallback.call(app, reason: error[/ — reason: (.+)\z/, 1]&.strip || error)
       converge_once!(app, **args)
