@@ -21,6 +21,7 @@ import (
 	"wokku.cloud/wokkud/internal/dockermon"
 	"wokku.cloud/wokkud/internal/lifecycle"
 	"wokku.cloud/wokkud/internal/portguard"
+	"wokku.cloud/wokkud/internal/probe"
 	"wokku.cloud/wokkud/internal/registry"
 	"wokku.cloud/wokkud/internal/router"
 	"wokku.cloud/wokkud/internal/scanner"
@@ -43,11 +44,18 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "errors" {
 		os.Exit(errorsMain())
 	}
+	if len(os.Args) > 1 && os.Args[1] == "probe" {
+		os.Exit(probeMain())
+	}
+	if len(os.Args) > 1 && os.Args[1] == "probe-report" {
+		os.Exit(probeReportMain())
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "wokkud:", err)
 		os.Exit(1)
 	}
+	installProbe()
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -211,4 +219,19 @@ func registryStatus(ctx context.Context) string {
 	}
 	resp.Body.Close()
 	return "ok"
+}
+
+// installProbe copies this binary to the host probe dir so web containers can
+// mount it read-only. Failure is non-fatal: checks fail open without it.
+func installProbe() {
+	self, err := os.Executable()
+	if err == nil {
+		err = os.MkdirAll(probe.Dir, 0o755)
+	}
+	if err == nil {
+		err = probe.Install(self, probe.Dir)
+	}
+	if err != nil {
+		log.Printf("wokkud: probe install: %v", err)
+	}
 }

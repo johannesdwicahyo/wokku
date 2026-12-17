@@ -1,0 +1,106 @@
+// Package probe is the static, shell-free HTTP checker mounted read-only into
+// every web container (/.wokku/wokku-probe) as a Docker exec-form health check,
+// and also run from the host inside a container's netns by `probe-report`.
+package probe
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// Dir is where wokkud installs its own binary as wokku-probe.
+const Dir = "/var/lib/wokkud/probe"
+
+// timeout stays under Docker's 10 s health-check timeout; a var so tests can shrink it.
+var timeout = 8 * time.Second
+
+type Opts struct {
+	Port int
+	Mode string // "auto" | "path"
+	Path string
+	Host string
+}
+
+// Check returns ok and, on failure, the single-line cause. Never prints bodies or headers.
+func Check(ctx context.Context, o Opts) (bool, string) {
+	path := "/"
+	if o.Mode == "path" {
+		path = o.Path
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d%s", o.Port, path), nil)
+	if err != nil {
+		return false, fmt.Sprintf("no answer on port %d (%s)", o.Port, shortCause(err))
+	}
+	if o.Host != "" {
+		req.Host = o.Host
+	}
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("User-Agent", "wokku-health")
+	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := c.Do(req)
+	if err != nil {
+		return false, fmt.Sprintf("no answer on port %d (%s)", o.Port, shortCause(err))
+	}
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	resp.Body.Close()
+	if o.Mode == "path" && (resp.StatusCode < 200 || resp.StatusCode >= 400) {
+		return false, fmt.Sprintf("GET %s returned %d", path, resp.StatusCode)
+	}
+	return true, ""
+}
+
+func shortCause(err error) string {
+	var ne net.Error
+	switch {
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "connection refused"
+	case errors.Is(err, syscall.ECONNRESET):
+		return "connection reset"
+	case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()):
+		return "timeout"
+	}
+	s := err.Error()
+	if i := strings.LastIndex(s, ": "); i >= 0 {
+		s = s[i+2:]
+	}
+	if len(s) > 80 {
+		s = s[:80]
+	}
+	return s
+}
+
+// Install atomically copies selfPath to dir/wokku-probe (0755).
+func Install(selfPath, dir string) error {
+	src, err := os.Open(selfPath)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	tmp := filepath.Join(dir, "wokku-probe.tmp")
+	dst, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		dst.Close()
+		return err
+	}
+	if err := dst.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(dir, "wokku-probe"))
+}
