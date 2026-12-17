@@ -4,55 +4,60 @@ require "rails_helper"
 
 RSpec.describe WakeAwaitHealthyJob, type: :job do
   let(:app) { app_records(:one) }
-  let(:woke) { Time.current }
+  let(:woke) { 1.minute.ago }
   let(:deadline) { (woke + 180.seconds).iso8601 }
-  let(:web) { { "process" => "web", "state" => "running", "started_at" => (woke + 5.seconds).iso8601, "exit_code" => 0 } }
+  let(:web) { { "process" => "web", "state" => "running" } }
 
   before do
     app.dyno_allocations.create!(process_type: "web", count: 1, dyno_tier: create(:dyno_tier, sleeps: true))
     app.update!(status: :sleeping, woke_at: woke, health_check_mode: "auto", health_check_passed_at: nil,
-                health_check_fallback_at: nil, live_containers: [ web ])
+                health_check_fallback_at: nil, live_containers: [ web ], live_containers_at: Time.current)
   end
 
-  it "routes once the web task runs after woke_at" do
+  it "routes once a fresh heartbeat shows the web task running, scheduling nothing" do
     expect { described_class.perform_now(app.id, deadline) }.not_to have_enqueued_job(described_class)
     expect(app.reload).to be_running
   end
 
-  it "re-enqueues in 3 s while still starting" do
+  it "ignores a stale snapshot taken before woke_at" do
+    app.update!(live_containers_at: woke - 1.minute)
+    expect { described_class.perform_now(app.id, deadline) }.to have_enqueued_job(described_class).with(app.id, deadline)
+    expect(app.reload).to be_sleeping
+  end
+
+  it "re-enqueues while the task is still starting" do
     app.update!(live_containers: [ web.merge("state" => "starting") ])
     expect { described_class.perform_now(app.id, deadline) }.to have_enqueued_job(described_class).with(app.id, deadline)
     expect(app.reload).to be_sleeping
   end
 
-  it "routes at the deadline without fallback when merely starting" do
+  it "at the deadline routes anyway and schedules the final check when not passed" do
     app.update!(live_containers: [ web.merge("state" => "starting") ])
-    expect(Apps::HealthCheckFallback).not_to receive(:call)
-    described_class.perform_now(app.id, 1.second.ago.iso8601)
+    expect { described_class.perform_now(app.id, 1.second.ago.iso8601) }
+      .to have_enqueued_job(described_class).with(app.id, anything, true).at(woke + 420.seconds)
     expect(app.reload).to be_running
   end
 
-  it "falls back and restarts when the task died and the check never passed" do
-    app.update!(live_containers: [ web.merge("state" => "starting", "exit_code" => 1) ])
-    expect(Apps::HealthCheckFallback).to receive(:call).with(have_attributes(id: app.id), reason: /180 s after waking/)
-    expect(Lifecycle::Ops).to receive(:converge!).with(have_attributes(id: app.id), restart: true)
-    described_class.perform_now(app.id, 1.second.ago.iso8601)
+  it "at the deadline schedules no final check when the check already passed" do
+    app.update!(live_containers: [], health_check_passed_at: Time.current)
+    expect { described_class.perform_now(app.id, 1.second.ago.iso8601) }.not_to have_enqueued_job(described_class)
     expect(app.reload).to be_running
   end
 
-  it "falls back on a crash event since woke_at" do
-    app.update!(live_containers: [ web.merge("state" => "starting") ])
-    create(:crash_event, app_record: app, exited_at: woke + 1.second)
-    expect(Apps::HealthCheckFallback).to receive(:call)
-    allow(Lifecycle::Ops).to receive(:converge!)
-    described_class.perform_now(app.id, 1.second.ago.iso8601)
-  end
+  describe "final check" do
+    it "falls back and restarts when the check still has not passed" do
+      expect(Apps::HealthCheckFallback).to receive(:call).with(have_attributes(id: app.id), reason: /7 minutes/)
+      expect(Lifecycle::Ops).to receive(:converge!).with(have_attributes(id: app.id), restart: true)
+      described_class.perform_now(app.id, deadline, true)
+    end
 
-  it "does not fall back once the check has passed" do
-    app.update!(live_containers: [ web.merge("state" => "starting", "exit_code" => 1) ], health_check_passed_at: Time.current)
-    expect(Apps::HealthCheckFallback).not_to receive(:call)
-    described_class.perform_now(app.id, 1.second.ago.iso8601)
-    expect(app.reload).to be_running
+    it "no-ops when passed, off, or already fallen back" do
+      expect(Apps::HealthCheckFallback).not_to receive(:call)
+      [ { health_check_passed_at: Time.current }, { health_check_mode: "off" }, { health_check_fallback_at: Time.current } ].each do |attrs|
+        app.update!(attrs)
+        described_class.perform_now(app.id, deadline, true)
+      end
+    end
   end
 
   it "no-ops when the app is no longer sleeping" do

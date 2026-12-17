@@ -25,6 +25,12 @@ RSpec.describe WakeAppJob, type: :job do
     expect(app.woke_at).to be_within(5.seconds).of(Time.current)
   end
 
+  it "does not wake again while an await is in progress" do
+    app.update!(woke_at: 30.seconds.ago)
+    expect(Lifecycle::Ops).not_to receive(:converge!)
+    described_class.perform_now(app.id)
+  end
+
   it "does nothing when app is not sleeping" do
     app.update!(status: :running)
     expect(Lifecycle::Ops).not_to receive(:converge!)
