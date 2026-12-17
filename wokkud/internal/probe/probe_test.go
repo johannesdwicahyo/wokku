@@ -2,10 +2,12 @@ package probe
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -117,5 +119,36 @@ func TestNetnsArgs(t *testing.T) {
 	}
 	if got := strings.Join(netnsArgs(1, Opts{Port: 80, Mode: "auto"}), " "); strings.Contains(got, "--path") || strings.Contains(got, "--host") {
 		t.Fatalf("auto without host: %q", got)
+	}
+}
+
+func TestClassify(t *testing.T) {
+	exitCode := func(n int) error {
+		return exec.Command("sh", "-c", "exit "+strconv.Itoa(n)).Run()
+	}
+	if ok, _, err := classify("", nil, nil); !ok || err != nil {
+		t.Fatal("exit 0 must be ok")
+	}
+	for _, line := range []string{"no answer on port 3000 (connection refused)", "GET /up returned 503"} {
+		if ok, got, err := classify(line+"\n", exitCode(1), nil); ok || got != line || err != nil {
+			t.Fatalf("%q: ok=%v line=%q err=%v", line, ok, got, err)
+		}
+	}
+	for name, c := range map[string]struct {
+		out string
+		err error
+	}{
+		"nsenter pid gone":     {"nsenter: cannot open /proc/42/ns/net: No such file or directory", exitCode(1)},
+		"binary missing":       {"nsenter: failed to execute /var/lib/wokkud/probe/wokku-probe: No such file or directory", exitCode(127)},
+		"usage text":           {"flag provided but not defined: -x\nUsage of probe:", exitCode(1)},
+		"probe line, odd exit": {"GET /up returned 503", exitCode(2)},
+		"not started":          {"", errors.New("exec: \"nsenter\": executable file not found in $PATH")},
+	} {
+		if ok, _, err := classify(c.out, c.err, nil); ok || err == nil {
+			t.Fatalf("%s: want error, got ok=%v err=%v", name, ok, err)
+		}
+	}
+	if _, _, err := classify("GET /up returned 503", exitCode(1), context.DeadlineExceeded); err == nil {
+		t.Fatal("ctx timeout must be an error")
 	}
 }

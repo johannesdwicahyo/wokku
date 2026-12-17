@@ -68,9 +68,10 @@ type swarmAPI interface {
 	JobTasks(ctx context.Context, serviceName string) ([]JobTask, error)
 	// ServiceLogs returns the combined stdout+stderr of a service's tasks.
 	ServiceLogs(ctx context.Context, serviceName string) (string, error)
-	// ProbeRunningTask runs wokku-probe with hp inside the netns of the
-	// service's running task (after a rollback: the old version).
-	ProbeRunningTask(ctx context.Context, serviceName string, hp HealthParams) (ok bool, line string, err error)
+	// ProbeRunningTask runs wokku-probe with hp inside the netns of a running
+	// task created before `before` (after a rollback: the old version that
+	// was already serving). No such task is an error.
+	ProbeRunningTask(ctx context.Context, serviceName string, before time.Time, hp HealthParams) (ok bool, line string, err error)
 }
 
 // Mount is one persistent volume attachment. Named Docker volumes, not host
@@ -345,13 +346,13 @@ func waitRollout(ctx context.Context, s swarmAPI, name string, since time.Time) 
 // ErrHealthCheckUnsuitable when the rolled-back (old) version fails the same
 // probe. Any doubt (image check, other cause, probe error, old passes) keeps
 // the original ErrRolloutFailed — a broken deploy must never look unsuitable.
-func unsuitableCheck(ctx context.Context, s swarmAPI, name string, hp *HealthParams, err error) error {
+func unsuitableCheck(ctx context.Context, s swarmAPI, name string, since time.Time, hp *HealthParams, err error) error {
 	if hp == nil || !errors.Is(err, ErrRolloutFailed) || !strings.Contains(err.Error(), "— reason: "+ourProbeReason) {
 		return err
 	}
 	pctx, cancel := context.WithTimeout(ctx, probeOldTimeout)
 	defer cancel()
-	ok, line, perr := s.ProbeRunningTask(pctx, name, *hp)
+	ok, line, perr := s.ProbeRunningTask(pctx, name, since, *hp)
 	if perr != nil || ok {
 		if perr != nil {
 			log.Printf("wokkud: probe old version of %s: %v", name, perr)
@@ -521,7 +522,7 @@ func Converge(ctx context.Context, s swarmAPI, p ConvergeParams) (*ConvergeResul
 	// Wait after all writes so an app's processes roll in parallel.
 	for _, r := range rolling {
 		if err := waitRollout(ctx, s, r.name, r.since); err != nil {
-			return res, unsuitableCheck(ctx, s, r.name, r.health, err)
+			return res, unsuitableCheck(ctx, s, r.name, r.since, r.health, err)
 		}
 	}
 

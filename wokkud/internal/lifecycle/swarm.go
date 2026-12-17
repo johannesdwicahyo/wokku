@@ -237,25 +237,35 @@ func (r *realSwarmAPI) RolloutFailureReason(ctx context.Context, name string, si
 	return formatRolloutReason(failed)
 }
 
-// ProbeRunningTask probes the first running task of the service from the
-// host, inside its container's netns.
-func (r *realSwarmAPI) ProbeRunningTask(ctx context.Context, name string, hp HealthParams) (bool, string, error) {
+// ProbeRunningTask probes the first task of the service that was already
+// running before `before`, from the host inside its container's netns.
+func (r *realSwarmAPI) ProbeRunningTask(ctx context.Context, name string, before time.Time, hp HealthParams) (bool, string, error) {
 	f := filters.NewArgs(filters.Arg("service", name), filters.Arg("desired-state", "running"))
 	tasks, err := r.cli.TaskList(ctx, swarm.TaskListOptions{Filters: f})
 	if err != nil {
 		return false, "", err
 	}
-	for _, t := range tasks {
-		if t.Status.State != swarm.TaskStateRunning || t.Status.ContainerStatus == nil {
-			continue
-		}
-		c, err := r.cli.ContainerInspect(ctx, t.Status.ContainerStatus.ContainerID)
+	for _, id := range servingContainers(tasks, before) {
+		c, err := r.cli.ContainerInspect(ctx, id)
 		if err != nil || c.State == nil || c.State.Pid == 0 {
 			continue
 		}
 		return probe.InNetns(ctx, c.State.Pid, probe.Opts{Port: hp.Port, Mode: hp.Mode, Path: hp.Path, Host: hp.Host})
 	}
-	return false, "", fmt.Errorf("%s: no running task to probe", name)
+	return false, "", fmt.Errorf("%s: no task serving since before the rollout", name)
+}
+
+// servingContainers lists containers of running tasks created before
+// `before`. A task Swarm started at/after it (e.g. an old-spec task recreated
+// by the rollback) may still be booting, so it is never judged.
+func servingContainers(tasks []swarm.Task, before time.Time) []string {
+	var ids []string
+	for _, t := range tasks {
+		if t.Status.State == swarm.TaskStateRunning && t.Status.ContainerStatus != nil && t.CreatedAt.Before(before) {
+			ids = append(ids, t.Status.ContainerStatus.ContainerID)
+		}
+	}
+	return ids
 }
 
 // isOurProbe reports whether a health-check Test runs our mounted wokku-probe.

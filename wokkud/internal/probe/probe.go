@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -67,12 +68,28 @@ func Check(ctx context.Context, o Opts) (bool, string) {
 // (false, line, nil); err means the probe could not be run at all.
 func InNetns(ctx context.Context, pid int, o Opts) (bool, string, error) {
 	out, err := exec.CommandContext(ctx, "nsenter", netnsArgs(pid, o)...).CombinedOutput()
-	line := strings.TrimSpace(string(out))
+	return classify(string(out), err, ctx.Err())
+}
+
+// probeLine matches exactly the one-line failures Check prints.
+var probeLine = regexp.MustCompile(`^(no answer on port \d+ \(.+\)|GET \S+ returned \d{3})$`)
+
+// classify reads an nsenter+probe run. Only a recognised probe line counts as
+// "the app failed the probe"; nsenter's own errors (pid gone, binary missing,
+// usage text) and timeouts are errors — the caller must not judge on them.
+func classify(out string, err, ctxErr error) (bool, string, error) {
+	line := strings.TrimSpace(out)
+	if ctxErr != nil {
+		return false, "", ctxErr
+	}
+	if err == nil {
+		return true, "", nil
+	}
 	var ee *exec.ExitError
-	if errors.As(err, &ee) && ctx.Err() == nil {
+	if errors.As(err, &ee) && ee.ExitCode() == 1 && probeLine.MatchString(line) {
 		return false, line, nil
 	}
-	return err == nil, line, err
+	return false, "", fmt.Errorf("probe did not run: %v: %.200s", err, line)
 }
 
 func netnsArgs(pid int, o Opts) []string {

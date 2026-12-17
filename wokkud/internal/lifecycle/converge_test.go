@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/docker/docker/api/types/swarm"
 )
 
 // fakeSwarm records the write-call sequence so tests assert on exactly what
@@ -27,10 +29,19 @@ type fakeSwarm struct {
 	probeOK      bool                       // ProbeRunningTask answer
 	probeLine    string
 	probeErr     error
-	probed       []HealthParams // ProbeRunningTask calls
+	probed       []HealthParams // ProbeRunningTask calls that reached a task
+	oldTaskAt    time.Time      // CreatedAt of the running task; zero = long before
 }
 
-func (f *fakeSwarm) ProbeRunningTask(ctx context.Context, name string, hp HealthParams) (bool, string, error) {
+// ProbeRunningTask runs the real servingContainers filter over one running task.
+func (f *fakeSwarm) ProbeRunningTask(ctx context.Context, name string, before time.Time, hp HealthParams) (bool, string, error) {
+	var task swarm.Task
+	task.CreatedAt = f.oldTaskAt
+	task.Status.State = swarm.TaskStateRunning
+	task.Status.ContainerStatus = &swarm.ContainerStatus{ContainerID: "old"}
+	if len(servingContainers([]swarm.Task{task}, before)) == 0 {
+		return false, "", errors.New("no task serving since before the rollout")
+	}
 	f.probed = append(f.probed, hp)
 	return f.probeOK, f.probeLine, f.probeErr
 }
@@ -902,5 +913,33 @@ func TestProbeErrorTreatedAsRolloutFailed(t *testing.T) {
 	f := &fakeSwarm{reason: ourProbeReason + "no answer on port 3000 (timeout)", probeErr: errors.New("no running task")}
 	if _, err := ourCheckRollback(t, f, false); !errors.Is(err, ErrRolloutFailed) || errors.Is(err, ErrHealthCheckUnsuitable) {
 		t.Fatalf("err = %v, want ErrRolloutFailed", err)
+	}
+}
+
+func TestRolloutFailOldTaskStartedAfterRolloutNotJudged(t *testing.T) {
+	f := &fakeSwarm{reason: ourProbeReason + "no answer on port 3000 (timeout)", probeLine: "no answer on port 3000 (timeout)",
+		oldTaskAt: time.Now()} // recreated by the rollback, after `since`
+	_, err := ourCheckRollback(t, f, false)
+	if !errors.Is(err, ErrRolloutFailed) || errors.Is(err, ErrHealthCheckUnsuitable) || len(f.probed) != 0 {
+		t.Fatalf("err = %v probed = %d; a task started during the rollout must not be judged", err, len(f.probed))
+	}
+}
+
+func TestServingContainers(t *testing.T) {
+	since := time.Now()
+	mk := func(id string, at time.Time, state swarm.TaskState) swarm.Task {
+		var tk swarm.Task
+		tk.CreatedAt = at
+		tk.Status.State = state
+		tk.Status.ContainerStatus = &swarm.ContainerStatus{ContainerID: id}
+		return tk
+	}
+	got := servingContainers([]swarm.Task{
+		mk("new", since, swarm.TaskStateRunning),
+		mk("old", since.Add(-time.Hour), swarm.TaskStateRunning),
+		mk("starting", since.Add(-time.Hour), swarm.TaskStateStarting),
+	}, since)
+	if !reflect.DeepEqual(got, []string{"old"}) {
+		t.Fatalf("got %v", got)
 	}
 }
