@@ -288,7 +288,7 @@ class AppRecord < ApplicationRecord
   HEALTH_CHECK_MODES = %w[auto path off].freeze
   validates :health_check_mode, inclusion: { in: HEALTH_CHECK_MODES }
   validates :health_check_path, presence: true, if: -> { health_check_mode == "path" }
-  validates :health_check_path, format: { with: %r{\A/[^\s]{0,199}\z} }, allow_blank: true
+  validates :health_check_path, format: { with: %r{\A/[\x21-\x7E]{0,199}\z} }, allow_blank: true
   validates :git_provider, inclusion: { in: SUPPORTED_GIT_PROVIDERS }, allow_nil: true
   # PR preview database: empty, snapshot of prod, or shared with prod.
   PREVIEW_DATABASE_STRATEGIES = %w[empty snapshot shared].freeze

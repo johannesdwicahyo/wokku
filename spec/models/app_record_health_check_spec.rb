@@ -15,7 +15,7 @@ RSpec.describe AppRecord, "health checks" do
     end
 
     it "checks the path shape" do
-      [ "up", "/a b", "/#{'a' * 200}" ].each do |p|
+      [ "up", "/a b", "/é", "/up\x7f", "/up\x00", "/#{'a' * 200}" ].each do |p|
         expect(build(:app_record, health_check_mode: "path", health_check_path: p)).not_to be_valid, p
       end
       [ "/up?x=1", "/healthz" ].each do |p|
