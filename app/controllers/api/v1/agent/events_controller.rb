@@ -56,6 +56,7 @@ module Api
             )
           end
           alert_once(app, unhealthy)
+          HealthCheckDeathFallbackJob.perform_later(app.id) if unhealthy && HealthCheckDeathFallbackJob.applies?(app)
           true
         rescue ActiveRecord::RecordNotUnique
           alert_once(app, unhealthy)

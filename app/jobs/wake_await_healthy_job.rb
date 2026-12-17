@@ -20,7 +20,7 @@ class WakeAwaitHealthyJob < ApplicationJob
       self.class.set(wait: 3.seconds).perform_later(app_record_id, deadline_iso)
     else
       app.update!(status: :running, last_request_at: Time.current)
-      self.class.set(wait_until: app.woke_at + FINAL_CHECK).perform_later(app_record_id, deadline_iso, app.woke_at.iso8601(6)) if fallback_eligible?(app)
+      self.class.set(wait_until: app.woke_at + FINAL_CHECK).perform_later(app_record_id, deadline_iso, app.woke_at.iso8601(6)) if app.health_check_fallback_eligible?
     end
   rescue Lifecycle::Ops::Failed, Lifecycle::Ops::Timeout, Lifecycle::Ops::Busy, Lifecycle::Ops::RunNotAllowed, ArgumentError => e
     Rails.logger.error("WakeAwaitHealthyJob: #{app&.name}: #{e.class}: #{e.message}")
@@ -28,14 +28,10 @@ class WakeAwaitHealthyJob < ApplicationJob
 
   private
 
-  def fallback_eligible?(app)
-    app.health_check_mode == "auto" && app.health_check_passed_at.nil? && app.health_check_fallback_at.nil?
-  end
-
   # Acts only if the app is still running from the same wake: a suspension, stop or
   # newer wake in the meantime must not be undone by the restart converge.
   def final_check(app, woke_at_iso)
-    return unless app.running? && app.woke_at == Time.iso8601(woke_at_iso) && fallback_eligible?(app)
+    return unless app.running? && app.woke_at == Time.iso8601(woke_at_iso) && app.health_check_fallback_eligible?
 
     Apps::HealthCheckFallback.call(app, reason: "didn't answer its health check within 7 minutes of waking")
     Lifecycle::Ops.converge!(app, restart: true)

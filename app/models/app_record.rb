@@ -317,6 +317,11 @@ class AppRecord < ApplicationRecord
       "port" => container_port, "host" => host }.compact
   end
 
+  # The automatic check may still be turned off for this app (at most once, never after a pass).
+  def health_check_fallback_eligible?
+    health_check_mode == "auto" && health_check_passed_at.nil? && health_check_fallback_at.nil?
+  end
+
   # Owner input (API / dashboard): a path implies mode "path"; "auto"/"off"
   # clear the path. Takes effect on the next deploy or restart.
   def assign_health_check(mode: nil, path: nil)
