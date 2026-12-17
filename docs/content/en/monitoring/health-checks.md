@@ -44,9 +44,6 @@ curl -X PATCH https://wokku.cloud/api/v1/apps/my-app \
   -d '{"health_check_path": "/up"}'
 ```
 Send `{"health_check_mode": "auto"}` or `{"health_check_mode": "off"}` to switch back; both clear the path. A bad path returns 422 with the reason.
-
-::mcp
-Ask Claude: *"Set the health check for my-app to /up."*
 :::
 
 ## Automatic fallback

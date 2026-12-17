@@ -20,11 +20,11 @@ RSpec.describe "API::V1::ChecksController", type: :request do
     expect(checks["message"]).to match(/Swarm runtime/)
   end
 
-  it "update refuses with the Swarm-managed message" do
+  it "update refuses and points at the health check setting" do
     put "/api/v1/apps/#{app_record.id}/checks", params: { enabled: "true" }, headers: headers
     expect(response).to have_http_status(:unprocessable_entity)
     body = JSON.parse(response.body)
-    expect(body["error"]).to match(/Swarm runtime/)
+    expect(body["error"]).to include("wokku health:set #{app_record.name} /path").and include("Deploy tab")
     expect(body["error_code"]).to eq("validation_failed")
   end
 

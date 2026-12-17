@@ -322,6 +322,12 @@ class AppRecord < ApplicationRecord
     health_check_mode == "auto" && health_check_passed_at.nil? && health_check_fallback_at.nil?
   end
 
+  # Where owners set the check now that dokku's checks endpoints are retired.
+  def health_check_setting_hint
+    "Set this app's health check on its Deploy tab (Health check card) or with `wokku health:set #{name} /path` " \
+      "(or auto / off). It takes effect on the next deploy or restart."
+  end
+
   # Owner input (API / dashboard): a path implies mode "path"; "auto"/"off"
   # clear the path. Takes effect on the next deploy or restart.
   def assign_health_check(mode: nil, path: nil)
