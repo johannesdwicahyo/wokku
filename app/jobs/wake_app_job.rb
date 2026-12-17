@@ -9,7 +9,14 @@ class WakeAppJob < ApplicationJob
 
     # Converge back to the app's process_scales formation via wokkud.
     Lifecycle::Ops.converge!(app)
-    app.update!(status: :running, last_request_at: Time.current, woke_at: Time.current)
+    now = Time.current
+    if app.health_params_for_converge
+      # Stay sleeping (router keeps the wake page) until the web task is healthy.
+      app.update!(woke_at: now)
+      WakeAwaitHealthyJob.perform_later(app.id, (now + WakeAwaitHealthyJob::TIMEOUT).iso8601)
+    else
+      app.update!(status: :running, last_request_at: now, woke_at: now)
+    end
   rescue Lifecycle::Ops::Failed, Lifecycle::Ops::Timeout, Lifecycle::Ops::Busy, Lifecycle::Ops::RunNotAllowed, ArgumentError => e
     Rails.logger.error("WakeAppJob: Failed to wake #{app&.name}: #{e.class}: #{e.message}")
   end
