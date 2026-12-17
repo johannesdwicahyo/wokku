@@ -156,7 +156,7 @@ module Api
       def crash_hint(app, crash)
         return "app #{app.name} is crashed; see /apps/#{app.name}/logs" unless crash
 
-        reason = crash.oom_killed ? " (OOM)" : ""
+        reason = crash.reason ? " (#{crash.reason})" : ""
         "app #{app.name} is crashed — last CrashEvent exit #{crash.exit_code}#{reason}; see /apps/#{app.name}/logs"
       end
 

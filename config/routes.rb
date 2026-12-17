@@ -105,6 +105,7 @@ Rails.application.routes.draw do
       # `metrics` page (which shows CPU/memory container stats).
       resource :monitor, only: [ :show ], module: "apps", controller: "monitor"
       resource :traffic_settings, only: [ :update ], module: "apps", controller: "traffic_settings"
+      resource :health_check, only: [ :update ], module: "apps", controller: "health_checks"
       resource :performance, only: [ :show ], module: "apps", controller: "performance" do
         post :rotate_token
       end

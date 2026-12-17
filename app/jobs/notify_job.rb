@@ -51,7 +51,7 @@ class NotifyJob < ApplicationJob
     when "deploy_failed"
       "#{app_name} deploy failed#{commit ? " (#{commit})" : ""}"
     when "app_crashed"
-      "#{app_name} has crashed"
+      CrashEvent.alert_message(app_name, context)
     when "app_auto_stopped"
       "#{app_name} was auto-stopped after crash-looping — deploy a fix to restart it"
     when "image_scan_critical"

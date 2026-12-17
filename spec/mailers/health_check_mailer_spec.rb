@@ -15,7 +15,7 @@ RSpec.describe HealthCheckMailer, type: :mailer do
       body = part.body.to_s
       expect(body).to include("no answer on port 3000 (connection refused)")
         .and include("wokku health:set shop /up")
-        .and include("/dashboard/apps/#{app.id}")
+        .and include("/dashboard/apps/#{app.id}/releases#health-check")
       expect(body).not_to include("s3cr3t-value")
     end
   end

@@ -30,7 +30,7 @@ RSpec.describe "Api::V1::Agent::Events" do
     crash = CrashEvent.last
     expect(crash).to have_attributes(
       app_record_id: app_record.id, container_id: "abc123", exit_code: 137,
-      oom_killed: true, log_excerpt: "FATAL: out of memory"
+      oom_killed: true, unhealthy: false, log_excerpt: "FATAL: out of memory"
     )
     expect(response.parsed_body).to eq("ingested" => 1)
   end
@@ -77,6 +77,19 @@ RSpec.describe "Api::V1::Agent::Events" do
     # Debounce: a second crash inside the window must not enqueue again.
     clear_enqueued_jobs
     expect { post_die }.not_to have_enqueued_job(NotifyJob)
+  end
+
+  it "stores the unhealthy flag and says so in the alert" do
+    notification_for(team, events: [ "app_crashed" ])
+    expect {
+      post "/api/v1/agent/events",
+           params: { events: [ {
+             type: "container.died", app: "myapp", container: "wokku-myapp-web.1.x", container_id: "unh1",
+             exit_code: 137, oom_killed: false, unhealthy: true, exited_at: "2026-07-04T12:00:00Z"
+           } ] }.to_json,
+           headers: headers
+    }.to have_enqueued_job(NotifyJob).with(anything, "app_crashed", anything, hash_including("reason" => "unhealthy"))
+    expect(CrashEvent.last).to have_attributes(unhealthy: true, oom_killed: false)
   end
 
   it "skips non-hash event entries instead of 500ing" do

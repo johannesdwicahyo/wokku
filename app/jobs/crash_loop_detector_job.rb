@@ -93,7 +93,8 @@ class CrashLoopDetectorJob < ApplicationJob
     app.update!(status: :crashed) unless app.status == "crashed"
     return if Rails.cache.read(alerted_key(app))
 
-    fire_resource_alert(app.team, "app_crashed", app)
+    unhealthy = app.crash_events.recent.first&.unhealthy?
+    fire_resource_alert(app.team, "app_crashed", app, unhealthy ? { "reason" => "unhealthy" } : {})
     if defined?(Sentry)
       Sentry.capture_message("crash-loop: #{app.name} (#{count} crashes/5m)",
                              level: :warning, extra: { app_id: app.id, server: app.server.name })

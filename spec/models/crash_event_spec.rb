@@ -9,6 +9,18 @@ RSpec.describe CrashEvent do
     expect(app.crash_events.recent.first).to eq(ev)
   end
 
+  it "names the owner-facing reason: OOM, a failing health check, or none" do
+    expect(described_class.new(oom_killed: true).reason).to eq("OOM")
+    expect(described_class.new(unhealthy: true).reason).to eq("stopped answering its health check")
+    expect(described_class.new.reason).to be_nil
+  end
+
+  it "builds the app_crashed alert line from the alert context" do
+    expect(described_class.alert_message("shop", { "reason" => "unhealthy" }))
+      .to eq("shop has crashed: it stopped answering its health check")
+    expect(described_class.alert_message("shop", nil)).to eq("shop has crashed")
+  end
+
   it "enforces one event per container_id (dedupe)" do
     app = create(:app_record)
     app.crash_events.create!(container_id: "dup", exit_code: 1, exited_at: Time.current)

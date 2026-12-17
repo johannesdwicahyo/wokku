@@ -413,7 +413,8 @@ CREATE TABLE public.crash_events (
     exited_at timestamp(6) without time zone NOT NULL,
     log_excerpt text,
     created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL
+    updated_at timestamp(6) without time zone NOT NULL,
+    unhealthy boolean DEFAULT false NOT NULL
 );
 
 
@@ -5271,6 +5272,7 @@ ALTER TABLE ONLY public.dyno_allocations
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261218000002'),
 ('20261218000001'),
 ('20261217000003'),
 ('20261217000002'),

@@ -18,10 +18,18 @@ RSpec.describe CrashLoopDetectorJob do
   it "marks the app :crashed and fires app_crashed when >=3 web containers crashed in 5 min" do
     rows = 3.times.map { |i| { app: "loopy", crashed: true, age_seconds: 60 * (i + 1) } }
     docker_output(rows)
-    expect_any_instance_of(described_class).to receive(:fire_resource_alert).with(app.team, "app_crashed", app)
+    expect_any_instance_of(described_class).to receive(:fire_resource_alert).with(app.team, "app_crashed", app, {})
     expect(Sentry).to receive(:capture_message).with(/crash-loop/, hash_including(level: :warning))
     described_class.perform_now(server.id)
     expect(app.reload.status).to eq("crashed")
+  end
+
+  it "says the app stopped answering its health check when its latest crash was unhealthy" do
+    app.crash_events.create!(container_id: "loopy.web.1.u", exit_code: 137, unhealthy: true, exited_at: Time.current)
+    docker_output(3.times.map { |i| { app: "loopy", crashed: true, age_seconds: 60 * (i + 1) } })
+    expect_any_instance_of(described_class).to receive(:fire_resource_alert)
+      .with(app.team, "app_crashed", app, { "reason" => "unhealthy" })
+    described_class.perform_now(server.id)
   end
 
   it "does not alert for a healthy app (no recent crashes)" do

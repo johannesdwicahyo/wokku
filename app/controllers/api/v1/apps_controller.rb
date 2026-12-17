@@ -137,7 +137,9 @@ module Api
         # Name changes route through the same canonical service as #rename
         # (validation, host rename, bare-repo cleanup, DNS reshuffle).
         queued = params[:name].present? && params[:name] != app.name && rename!(app, params[:name]).nil?
-        app.update!(app_params)
+        app.assign_attributes(app_params)
+        app.assign_health_check(mode: params[:health_check_mode], path: params[:health_check_path])
+        app.save!
         render json: app_json(app), status: queued ? :accepted : :ok
       rescue ::Apps::Lifecycle::Error => e
         render_api_error(ApiErrors.from_service_code(e.code), message: e.message)

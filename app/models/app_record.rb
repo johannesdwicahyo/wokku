@@ -317,6 +317,18 @@ class AppRecord < ApplicationRecord
       "port" => container_port, "host" => host }.compact
   end
 
+  # Owner input (API / dashboard): a path implies mode "path"; "auto"/"off"
+  # clear the path. Takes effect on the next deploy or restart.
+  def assign_health_check(mode: nil, path: nil)
+    if path.present?
+      self.health_check_mode = "path"
+      self.health_check_path = path.to_s.strip
+    elsif mode.present?
+      self.health_check_mode = mode.to_s
+      self.health_check_path = nil unless health_check_mode == "path"
+    end
+  end
+
   def preview_hostname
     sub = preview_subdomain
     sub && "#{sub}.#{Wokku.config.canonical_domain}"

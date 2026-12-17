@@ -13,12 +13,12 @@ module Notifiable
     Rails.logger.warn("Failed to fire notifications: #{e.message}")
   end
 
-  def fire_resource_alert(team, event, app_record)
+  def fire_resource_alert(team, event, app_record, extra = {})
     return unless team
     Notification.where(team: team).find_each do |notification|
       next unless notification.events.include?(event)
       NotifyJob.perform_later(notification.id, event, app_record.deploys.last&.id || 0,
-                              { "app_id" => app_record.id, "app_name" => app_record.name })
+                              { "app_id" => app_record.id, "app_name" => app_record.name }.merge(extra))
     end
   rescue StandardError => e
     Rails.logger.warn("Failed to fire resource alert: #{e.message}")
