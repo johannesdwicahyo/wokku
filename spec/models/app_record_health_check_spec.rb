@@ -53,4 +53,21 @@ RSpec.describe AppRecord, "health checks" do
         "mode" => "path", "path" => "/up", "port" => 3000, "host" => "shop.example.com")
     end
   end
+
+  describe "#assign_health_check" do
+    before { app.update!(health_check_applied_at: 1.hour.ago) }
+
+    it "clears applied_at when the mode leaves auto" do
+      app.assign_health_check(mode: "off")
+      expect(app.health_check_applied_at).to be_nil
+      app.update!(health_check_mode: "auto", health_check_applied_at: 1.hour.ago)
+      app.assign_health_check(path: "/up")
+      expect(app.health_check_applied_at).to be_nil
+    end
+
+    it "keeps applied_at when the mode stays auto" do
+      app.assign_health_check(mode: "auto")
+      expect(app.health_check_applied_at).to be_present
+    end
+  end
 end

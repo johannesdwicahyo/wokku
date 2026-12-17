@@ -30,6 +30,31 @@ RSpec.describe Lifecycle::Ops, "health block" do
     expect(app.reload.health_check_applied_at).to be_present
   end
 
+  # wokkud's started_at is when the task went running, during the op: applied_at
+  # must be no later than that, or the heartbeat never sees a pass.
+  it "stamps applied_at as of the op's issue so a task started during the op passes" do
+    issued_at = Time.utc(2026, 12, 17, 10, 0, 0)
+    travel_to(issued_at)
+    allow(described_class).to receive(:issue!).and_wrap_original do |m, *a, **kw|
+      m.call(*a, **kw.merge(wait: false)).tap { |op| travel(45.seconds); op.update!(status: :succeeded) }
+    end
+    described_class.converge!(app, wait: true)
+    expect(app.reload.health_check_applied_at).to eq(issued_at)
+
+    server.record_heartbeat!(vitals: { "docker" => "ok" },
+      tasks: [ { "app" => app.name, "process" => "web", "state" => "running", "started_at" => (issued_at + 20).iso8601 } ])
+    expect(app.reload.health_check_passed_at).to be_present
+  end
+
+  it "does not stamp under a path check (the marker means passed the automatic one)" do
+    app.update!(health_check_mode: "path", health_check_path: "/up")
+    allow(described_class).to receive(:issue!).and_wrap_original do |m, *a, **kw|
+      m.call(*a, **kw.merge(wait: false)).tap { |op| op.update!(status: :succeeded) }
+    end
+    described_class.converge!(app, wait: true)
+    expect(app.reload.health_check_applied_at).to be_nil
+  end
+
   it "does not stamp without a health block" do
     server.update!(auto_healthchecks_enabled: false)
     allow(described_class).to receive(:issue!).and_wrap_original do |m, *a, **kw|

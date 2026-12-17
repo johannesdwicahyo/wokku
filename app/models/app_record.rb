@@ -327,6 +327,8 @@ class AppRecord < ApplicationRecord
       self.health_check_mode = mode.to_s
       self.health_check_path = nil unless health_check_mode == "path"
     end
+    # The passed marker only means "passed the automatic check".
+    self.health_check_applied_at = nil unless health_check_mode == "auto"
   end
 
   def preview_hostname
