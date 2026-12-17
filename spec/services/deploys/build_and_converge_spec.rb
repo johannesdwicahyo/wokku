@@ -219,6 +219,15 @@ RSpec.describe Deploys::BuildAndConverge do
         /health check failed \(Health check exceeded timeout \(5s\) \(the image's HEALTHCHECK\)\).*longer --timeout\/--start-period/m)
     end
 
+    it "explains a missed Wokku health check" do
+      fail_rollout!("#{base} — reason: the app didn't answer its health check: GET /up returned 500")
+      expect { service.call }.to raise_error(Deploys::BuildAndConverge::RolledBack) { |e|
+        expect(e.message).to include("The new version never answered its health check (GET /up returned 500). " \
+          "The previous version is still running. If your app needs more time or a specific path, " \
+          "set one with `wokku health:set #{app_record.name} /path`, or turn the check off.")
+      }
+    end
+
     it "suggests a bigger box on OOM" do
       fail_rollout!("#{base} — reason: ran out of memory (killed at the memory limit)")
       expect { service.call }.to raise_error(Deploys::BuildAndConverge::RolledBack, /ran out of memory.*bigger box size/m)

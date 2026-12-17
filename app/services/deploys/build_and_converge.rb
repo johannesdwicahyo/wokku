@@ -82,6 +82,9 @@ module Deploys
       when /\Athe app's own health check failed: (.*)\z/
         "The new version was stopped because the app's own health check failed (#{$1}). Swarm kept the previous version running. " \
           "If this is your Dockerfile's HEALTHCHECK, give it a longer --timeout/--start-period or remove it."
+      when /\Athe app didn't answer its health check: (.*)\z/
+        "The new version never answered its health check (#{$1}). The previous version is still running. " \
+          "If your app needs more time or a specific path, set one with `wokku health:set #{@app.name} /path`, or turn the check off."
       when /\Aran out of memory/
         "The new version ran out of memory and was killed at the memory limit. Swarm kept the previous version running. " \
           "Pick a bigger box size for this app and deploy again."

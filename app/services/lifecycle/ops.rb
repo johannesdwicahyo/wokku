@@ -56,8 +56,20 @@ module Lifecycle
       end
     end
 
-    def self.converge!(app, image_ref: nil, formation: nil, restart: false, tag_from_local: false, wait: true,
-                        timeout: 630, allow_empty: false, deploy: nil, formation_commands: nil, detect_volumes: true)
+    # The automatic check (mode auto) can't serve an app that never passed
+    # one: wokkud fails health_check_unsuitable, we turn the check off, tell
+    # the owner, and converge again once — now with no health block.
+    def self.converge!(app, **args)
+      converge_once!(app, **args)
+    rescue Failed => e
+      raise unless e.op&.error_code == "health_check_unsuitable" && app.health_check_mode == "auto" && app.health_check_passed_at.nil?
+      error = e.op.error.to_s
+      Apps::HealthCheckFallback.call(app, reason: error[/ — reason: (.+)\z/, 1]&.strip || error)
+      converge_once!(app, **args)
+    end
+
+    def self.converge_once!(app, image_ref: nil, formation: nil, restart: false, tag_from_local: false, wait: true,
+                            timeout: 630, allow_empty: false, deploy: nil, formation_commands: nil, detect_volumes: true)
       explicit_image = image_ref.present?
       # A caller mid-deploy passes the in-flight deploy explicitly (it's still
       # :building, so the latest-succeeded fallback would run the PREVIOUS
@@ -189,6 +201,8 @@ module Lifecycle
         mark_expected_exit!(app, EXPECTED_EXIT_GRACE) if wait
       end
     end
+
+    private_class_method :converge_once!
 
     EXPECTED_EXIT_GRACE = 2.minutes
 
