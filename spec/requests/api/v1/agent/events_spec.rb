@@ -102,7 +102,10 @@ RSpec.describe "Api::V1::Agent::Events" do
            headers: headers
     end
 
-    before { app_record.update!(status: :running, health_check_mode: "auto") }
+    before do
+      app_record.update!(status: :running, health_check_mode: "auto")
+      app_record.server.update_columns(auto_healthchecks_enabled: true)
+    end
 
     it "enqueues the fallback for an auto app that never passed and has no live op" do
       expect { post_unhealthy }.to have_enqueued_job(HealthCheckDeathFallbackJob).with(app_record.id)

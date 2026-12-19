@@ -4,6 +4,7 @@ RSpec.describe HealthCheckDeathFallbackJob, type: :job do
   let(:app) { create(:app_record, status: :running, health_check_mode: "auto") }
 
   before do
+    app.server.update_columns(auto_healthchecks_enabled: true)
     allow(Apps::HealthCheckFallback).to receive(:call)
     allow(Lifecycle::Ops).to receive(:converge!)
   end
