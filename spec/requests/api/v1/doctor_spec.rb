@@ -74,6 +74,18 @@ RSpec.describe "Api::V1::Doctor", type: :request do
       )
     end
 
+    it "explains a crash caused by a failing health check" do
+      server = create(:server, team: team, heartbeat_status: "ok", heartbeat_at: 10.seconds.ago, agent_version: "1.0.0")
+      app_record = create(:app_record, team: team, server: server, status: :crashed)
+      create(:crash_event, app_record: app_record, exit_code: 137, unhealthy: true, exited_at: 2.minutes.ago)
+
+      get "/api/v1/doctor", headers: headers
+
+      expect(response.parsed_body["hints"]).to include(
+        "app #{app_record.name} is crashed — last CrashEvent exit 137 (stopped answering its health check); see /apps/#{app_record.name}/logs"
+      )
+    end
+
     it "reports a down host and flips status to issues" do
       server = create(:server, team: team, heartbeat_status: "down", heartbeat_at: 5.minutes.ago, agent_version: "1.0.0")
       create(:app_record, team: team, server: server, status: :running)

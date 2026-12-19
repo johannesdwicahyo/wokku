@@ -7,7 +7,6 @@ module Api
       before_action :set_app_record
 
       SUPERVISED_MESSAGE = "This app runs on the Swarm runtime — health is supervised by the platform (start-first rotates, automatic restarts).".freeze
-      REFUSAL_MESSAGE = "Health checks for this app are managed by the Swarm runtime — configurable healthchecks are coming soon.".freeze
 
       def show
         authorize @app_record, :show?
@@ -16,7 +15,7 @@ module Api
 
       def update
         authorize @app_record, :update?
-        render_api_error(:validation_failed, message: REFUSAL_MESSAGE)
+        render_api_error(:validation_failed, message: @app_record.health_check_setting_hint)
       end
 
       private

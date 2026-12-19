@@ -1,0 +1,9 @@
+We turned off the automatic health check for <%= @app.name %>.
+
+Your app didn't answer the check: <%= @app.health_check_fallback_reason %>
+
+It still deploys as before, just without the check. If your app has a health URL, turn the check back on with it:
+
+  wokku health:set <%= @app.name %> /up
+
+App: <%= @url %>

@@ -8,6 +8,8 @@ import (
 
 	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/swarm"
+
+	"wokku.cloud/wokkud/internal/probe"
 )
 
 // drainPushStream backs realSwarmAPI.ImageTagPush — this is the regression
@@ -117,7 +119,7 @@ func TestBuildSpecMountsAndHealthcheck(t *testing.T) {
 			IntervalSec: 10, TimeoutSec: 3, Retries: 3, StartPeriodSec: 60,
 		},
 	}
-	got := buildSpec(s)
+	got := buildSpec(s, "")
 
 	ms := got.TaskTemplate.ContainerSpec.Mounts
 	if len(ms) != 1 || ms[0].Source != "wokku-demo-data" || ms[0].Target != "/data" {
@@ -137,7 +139,7 @@ func TestBuildSpecMountsAndHealthcheck(t *testing.T) {
 }
 
 func TestBuildSpecOmitsEmptyMountsAndHealthcheck(t *testing.T) {
-	got := buildSpec(ServiceSpec{Name: "n", App: "a", Process: "web", Image: "img", Replicas: 1})
+	got := buildSpec(ServiceSpec{Name: "n", App: "a", Process: "web", Image: "img", Replicas: 1}, "")
 	if got.TaskTemplate.ContainerSpec.Mounts != nil {
 		t.Fatal("no mounts declared, so none should be set")
 	}
@@ -153,7 +155,7 @@ func TestBuildSpecJob(t *testing.T) {
 		Env: map[string]string{"A": "1"}, Replicas: 1, Networks: []string{"wokku-services"},
 		Job: true,
 	}
-	spec := buildSpec(s)
+	spec := buildSpec(s, "")
 	if spec.Mode.ReplicatedJob == nil || spec.Mode.Replicated != nil {
 		t.Fatal("job spec must use ReplicatedJob mode")
 	}
@@ -219,5 +221,41 @@ func TestFormatRolloutReason(t *testing.T) {
 	got := formatRolloutReason([]failedTask{{Unhealthy: true, HealthOutput: long}})
 	if n := len([]rune(got)); n > 200 || strings.ContainsAny(got, "\n\r") {
 		t.Errorf("not capped/one-line: %d %q", n, got)
+	}
+}
+
+func TestBuildSpecProbeMount(t *testing.T) {
+	withProbe(t, true)
+	p, sp := healthParams(&HealthParams{Mode: "auto", Port: 3000})
+	s := p.specFor("web", sp, nil, false)
+
+	got := buildSpec(s, "1.44")
+	cs := got.TaskTemplate.ContainerSpec
+	want := mount.Mount{Type: mount.TypeBind, Source: probe.Dir, Target: "/.wokku", ReadOnly: true}
+	if len(cs.Mounts) != 1 || cs.Mounts[0] != want {
+		t.Fatalf("probe mount wrong: %+v", cs.Mounts)
+	}
+	if hc := cs.Healthcheck; hc.StartInterval != 2*time.Second || hc.Interval != 30*time.Second {
+		t.Fatalf("API >= 1.44: %+v", hc)
+	}
+
+	for _, v := range []string{"1.43", ""} { // unknown version = the safe old-daemon shape
+		hc := buildSpec(s, v).TaskTemplate.ContainerSpec.Healthcheck
+		if hc.StartInterval != 0 || hc.Interval != 5*time.Second {
+			t.Fatalf("API %q: %+v", v, hc)
+		}
+	}
+}
+
+func TestRolloutReasonOurProbe(t *testing.T) {
+	out := "no answer on port 3000 (connection refused)\n"
+	if got := formatRolloutReason([]failedTask{{Unhealthy: true, OurProbe: true, HealthOutput: out}}); got != "the app didn't answer its health check: no answer on port 3000 (connection refused)" {
+		t.Fatalf("got %q", got)
+	}
+	if got := formatRolloutReason([]failedTask{{Unhealthy: true, HealthOutput: out}}); !strings.Contains(got, "the image's HEALTHCHECK") {
+		t.Fatalf("image check wording changed: %q", got)
+	}
+	if !isOurProbe([]string{"CMD", "/.wokku/wokku-probe", "probe"}) || isOurProbe([]string{"CMD-SHELL", "curl"}) || isOurProbe(nil) {
+		t.Fatal("isOurProbe")
 	}
 }

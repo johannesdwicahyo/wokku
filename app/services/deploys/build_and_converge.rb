@@ -65,6 +65,7 @@ module Deploys
       raise
     rescue ::Lifecycle::Ops::Failed => e
       raise RolledBack, "#{e.message}\n#{rollout_explanation(e.message)}" if e.op&.error_code == "rollout_failed"
+      raise RolledBack, "#{e.message}\n#{unsuitable_explanation(e.op.error.to_s)}" if e.op&.error_code == "health_check_unsuitable"
       raise Error, e.message
     rescue ::Lifecycle::Ops::Timeout, ::Lifecycle::Ops::Busy, BuilderUnavailable => e
       raise Error, e.message
@@ -82,12 +83,23 @@ module Deploys
       when /\Athe app's own health check failed: (.*)\z/
         "The new version was stopped because the app's own health check failed (#{$1}). Swarm kept the previous version running. " \
           "If this is your Dockerfile's HEALTHCHECK, give it a longer --timeout/--start-period or remove it."
+      when /\Athe app didn't answer its health check: (.*)\z/
+        "The new version never answered its health check (#{$1}). The previous version is still running. " \
+          "If your app needs more time or a specific path, set one with `wokku health:set #{@app.name} /path`, or turn the check off."
       when /\Aran out of memory/
         "The new version ran out of memory and was killed at the memory limit. Swarm kept the previous version running. " \
           "Pick a bigger box size for this app and deploy again."
       else
         "The new version did not start: #{reason}. Swarm kept the previous version running — check the app's logs."
       end
+    end
+
+    # Lifecycle::Ops falls back only for an auto check that never passed;
+    # any other unsuitable verdict lands here with the old version serving.
+    def unsuitable_explanation(error)
+      line = error[/ — reason: (.+)\z/, 1]&.strip || "no reason given"
+      "The new version didn't pass its health check (#{line}), and the running version fails it too — " \
+        "check the health path (wokku health:set #{@app.name} /path) or turn the check off."
     end
 
     def wokkud_build?(server)

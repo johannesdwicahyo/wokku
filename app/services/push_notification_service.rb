@@ -133,7 +133,7 @@ class PushNotificationService
     when "image_scan_critical"
       ImageScans::Message.body(@context)
     when "app_crashed"
-      "#{app_name} has crashed"
+      CrashEvent.alert_message(app_name, @context)
     when "backup_completed"
       "#{app_name} backup completed"
     when "backup_failed"

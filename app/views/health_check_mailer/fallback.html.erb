@@ -1,0 +1,14 @@
+<div class="wk-container">
+  <div class="wk-header">
+    <h1>// health_check_off()</h1>
+    <h2><%= @app.name %></h2>
+  </div>
+  <div class="wk-body">
+    <p>We turned off the automatic health check for <%= @app.name %>.</p>
+    <p>Your app didn't answer the check: <%= @app.health_check_fallback_reason %></p>
+    <p>It still deploys as before, just without the check. If your app has a health URL, turn the check back on with it:</p>
+    <p><code>wokku health:set <%= @app.name %> /up</code></p>
+    <p><a href="<%= @url %>" class="wk-cta">Open <%= @app.name %></a></p>
+  </div>
+  <div class="wk-footer">Wokku</div>
+</div>

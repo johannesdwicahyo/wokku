@@ -135,6 +135,7 @@ class Server < ApplicationRecord
     # out per app to live_containers. Same contract as the stats block above:
     # a malformed payload or fan-out bug must NEVER break the beat itself.
     begin
+      passed_ids = []
       Array(tasks).select { |t| t.is_a?(Hash) && t["app"].present? }
                   .group_by { |t| t["app"] }
                   .each do |app_name, list|
@@ -144,7 +145,9 @@ class Server < ApplicationRecord
           live_containers: list.map { |t| t.slice(*LIVE_CONTAINER_KEYS) },
           live_containers_at: Time.current
         )
+        passed_ids << app.id if health_check_passed?(app, list)
       end
+      app_records.where(id: passed_ids, health_check_passed_at: nil).update_all(health_check_passed_at: Time.current) if passed_ids.any?
       # wokkud reports only live tasks, so an app missing from a beat that
       # carried a task list has none (stopped / scaled to 0). Without this,
       # ps kept showing the last running tasks forever.
@@ -179,6 +182,18 @@ class Server < ApplicationRecord
       Rails.logger.warn("record_heartbeat! app stats: #{e.class}: #{e.message}")
     end
   end
+
+  # A web task Swarm calls running (not starting) that started after the
+  # check went on has passed it: Swarm holds a checked task in starting
+  # until it's healthy.
+  def health_check_passed?(app, list)
+    return false if app.health_check_passed_at || app.health_check_applied_at.nil?
+    list.any? do |t|
+      started = Time.iso8601(t["started_at"].to_s) rescue nil
+      t["process"] == "web" && t["state"] == "running" && started && started > app.health_check_applied_at
+    end
+  end
+  private :health_check_passed?
 
   # wokkud's per-Swarm-service docker stats ("wokku-<app>-<process>") →
   # live CPU/memory per app. Without this, hosts with no SSH metrics path

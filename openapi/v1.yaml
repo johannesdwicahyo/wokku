@@ -180,6 +180,22 @@ components:
           type: string
           format: date-time
           nullable: true
+        health_check_mode:
+          type: string
+          enum:
+          - auto
+          - path
+          - 'off'
+        health_check_path:
+          type: string
+          nullable: true
+        health_check_fallback_at:
+          type: string
+          format: date-time
+          nullable: true
+        health_check_fallback_reason:
+          type: string
+          nullable: true
         stats:
           type: object
           description: List endpoint only. CPU/memory are null when the last sample
@@ -3035,7 +3051,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
     patch:
-      summary: Update an app (deploy_branch; a changed name renames it)
+      summary: Update an app (deploy_branch, health check; a changed name renames it)
       operationId: apps.update
       tags:
       - apps
@@ -3062,6 +3078,12 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+        '422':
+          description: invalid health check setting
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
       requestBody:
         content:
           application/json:
@@ -3072,6 +3094,17 @@ paths:
                   type: string
                 deploy_branch:
                   type: string
+                health_check_mode:
+                  type: string
+                  enum:
+                  - auto
+                  - path
+                  - 'off'
+                  description: auto and off clear the path
+                health_check_path:
+                  type: string
+                  description: Starts with /, printable ASCII, at most 200 characters;
+                    implies mode path
     put:
       summary: Update an app (same as PATCH)
       operationId: apps.replace
@@ -3100,6 +3133,12 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+        '422':
+          description: invalid health check setting
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
       requestBody:
         content:
           application/json:
@@ -3110,6 +3149,17 @@ paths:
                   type: string
                 deploy_branch:
                   type: string
+                health_check_mode:
+                  type: string
+                  enum:
+                  - auto
+                  - path
+                  - 'off'
+                  description: auto and off clear the path
+                health_check_path:
+                  type: string
+                  description: Starts with /, printable ASCII, at most 200 characters;
+                    implies mode path
     delete:
       summary: Destroy an app (team admin only)
       operationId: apps.destroy
@@ -7596,7 +7646,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         '422':
-          description: 'refused: health checks are managed by the Swarm runtime'
+          description: 'refused: set the health check with health_check_mode / health_check_path on PATCH /apps/{id}'
           content:
             application/json:
               schema:
@@ -7635,7 +7685,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         '422':
-          description: 'refused: health checks are managed by the Swarm runtime'
+          description: 'refused: set the health check with health_check_mode / health_check_path on PATCH /apps/{id}'
           content:
             application/json:
               schema:

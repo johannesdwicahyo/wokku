@@ -56,8 +56,20 @@ module Lifecycle
       end
     end
 
-    def self.converge!(app, image_ref: nil, formation: nil, restart: false, tag_from_local: false, wait: true,
-                        timeout: 630, allow_empty: false, deploy: nil, formation_commands: nil, detect_volumes: true)
+    # The automatic check (mode auto) can't serve an app that never passed
+    # one: wokkud fails health_check_unsuitable, we turn the check off, tell
+    # the owner, and converge again once — now with no health block.
+    def self.converge!(app, **args)
+      converge_once!(app, **args)
+    rescue Failed => e
+      raise unless e.op&.error_code == "health_check_unsuitable" && app.health_check_fallback_eligible?
+      error = e.op.error.to_s
+      Apps::HealthCheckFallback.call(app, reason: error[/ — reason: (.+)\z/, 1]&.strip || error)
+      converge_once!(app, **args)
+    end
+
+    def self.converge_once!(app, image_ref: nil, formation: nil, restart: false, tag_from_local: false, wait: true,
+                            timeout: 630, allow_empty: false, deploy: nil, formation_commands: nil, detect_volumes: true)
       explicit_image = image_ref.present?
       # A caller mid-deploy passes the in-flight deploy explicitly (it's still
       # :building, so the latest-succeeded fallback would run the PREVIOUS
@@ -154,6 +166,7 @@ module Lifecycle
           svc["target_port"] = app.container_port
           svc["mounts"] = app.mounts_for_converge if app.mounts_for_converge.any?
           svc["healthcheck"] = app.healthcheck_json if app.healthcheck_json.present?
+          svc["health"] = app.health_params_for_converge
         end
         h[proc] = svc.compact
       end
@@ -179,12 +192,20 @@ module Lifecycle
       # (mochipos exits 1). The window outlives the op so a die event that
       # arrives a little late is still recognised.
       mark_expected_exit!(app, timeout.seconds + EXPECTED_EXIT_GRACE)
+      # Before the op: wokkud's task started_at (when it went running) falls
+      # inside the op, and the heartbeat's pass test needs started_at > applied_at.
+      issued_at = Time.current
       begin
-        issue!(app, "stack.converge", params, wait: wait, timeout: timeout)
+        issue!(app, "stack.converge", params, wait: wait, timeout: timeout).tap do
+          # wait: true only returns on success; the gate was in force from here on.
+          app.update_column(:health_check_applied_at, issued_at) if wait && services.dig("web", "health", "mode") == "auto"
+        end
       ensure
         mark_expected_exit!(app, EXPECTED_EXIT_GRACE) if wait
       end
     end
+
+    private_class_method :converge_once!
 
     EXPECTED_EXIT_GRACE = 2.minutes
 

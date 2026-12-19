@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/docker/docker/api/types/swarm"
 )
 
 // fakeSwarm records the write-call sequence so tests assert on exactly what
@@ -23,6 +25,29 @@ type fakeSwarm struct {
 	entrypoints  map[string][]string        // image ref -> ENTRYPOINT; missing = inspect error
 	rollouts     map[string][]RolloutStatus // successive RolloutStatus answers per service; last repeats
 	reason       string                     // RolloutFailureReason answer
+	imageHC      map[string]bool            // image ref -> has its own HEALTHCHECK
+	probeOK      bool                       // ProbeRunningTask answer
+	probeLine    string
+	probeErr     error
+	probed       []HealthParams // ProbeRunningTask calls that reached a task
+	oldTaskAt    time.Time      // CreatedAt of the running task; zero = long before
+}
+
+// ProbeRunningTask runs the real servingContainers filter over one running task.
+func (f *fakeSwarm) ProbeRunningTask(ctx context.Context, name string, before time.Time, hp HealthParams) (bool, string, error) {
+	var task swarm.Task
+	task.CreatedAt = f.oldTaskAt
+	task.Status.State = swarm.TaskStateRunning
+	task.Status.ContainerStatus = &swarm.ContainerStatus{ContainerID: "old"}
+	if len(servingContainers([]swarm.Task{task}, before)) == 0 {
+		return false, "", errors.New("no task serving since before the rollout")
+	}
+	f.probed = append(f.probed, hp)
+	return f.probeOK, f.probeLine, f.probeErr
+}
+
+func (f *fakeSwarm) ImageHasHealthcheck(ctx context.Context, ref string) (bool, error) {
+	return f.imageHC[ref], nil
 }
 
 func (f *fakeSwarm) RolloutFailureReason(ctx context.Context, name string, since time.Time) string {
@@ -388,7 +413,7 @@ func liveFromHashed(p ConvergeParams) []ServiceInfo {
 	out := liveFrom(p)
 	desired := p.serviceParams()
 	for i := range out {
-		out[i].SpecHash = p.specFor(out[i].Process, desired[out[i].Process], nil).SpecHash()
+		out[i].SpecHash = p.specFor(out[i].Process, desired[out[i].Process], nil, false).SpecHash()
 	}
 	return out
 }
@@ -727,5 +752,194 @@ func TestConvergeEnsuresNetworksBeforeUpdate(t *testing.T) {
 	}
 	if net < 0 || upd < 0 || net > upd {
 		t.Fatalf("want net:wokku-team-A before first update, calls = %v", f.calls)
+	}
+}
+
+// --- health-checked deploys (roadmap 3.10 item 4) ---
+
+// Golden hashes captured from the pre-health code: a service with no health
+// block must hash exactly as before, or every app on the host restarts.
+func TestSpecHashUnchangedWithoutHealth(t *testing.T) {
+	p := ConvergeParams{App: "shop", DeployID: "d1", PublishedPort: 30001, Networks: []string{"wokku-team-1"}}
+	sp := ServiceParams{Image: "reg/shop:1", Command: "bundle exec puma", Replicas: 2,
+		Env: map[string]string{"A": "1", "B": "2"}, MemoryMB: 512, CPU: 0.5, Public: true, TargetPort: 3000,
+		Mounts: []Mount{{Volume: "wokku-shop-data", Path: "/data"}}}
+	withProbe(t, true)
+	if got := p.specFor("web", sp, nil, false).SpecHash(); got != "95dfae66dd8e904491a3f381eec84b5c56e47a03d977eb9336042e9bd0f9771a" {
+		t.Fatalf("exec-form hash changed: %s", got)
+	}
+	if got := p.specFor("web", sp, []string{"/bin/sh", "-c"}, true).SpecHash(); got != "d482dc2436b3cb68af1cc0d0152e16d8c8decd4493891dd2d193e0f70e4d68af" {
+		t.Fatalf("shell-form hash changed: %s", got)
+	}
+}
+
+func withProbe(t *testing.T, installed bool) {
+	t.Helper()
+	old := probeInstalled
+	probeInstalled = func() bool { return installed }
+	t.Cleanup(func() { probeInstalled = old })
+}
+
+func healthParams(h *HealthParams) (ConvergeParams, ServiceParams) {
+	return ConvergeParams{App: "a", PublishedPort: 30001},
+		ServiceParams{Image: "img", Replicas: 1, Public: true, TargetPort: 3000, Health: h}
+}
+
+func TestHealthAutoBuildsExecCheck(t *testing.T) {
+	withProbe(t, true)
+	p, sp := healthParams(&HealthParams{Mode: "auto", Port: 3000, Host: "a.wokku.app"})
+	spec := p.specFor("web", sp, nil, false)
+	hc := spec.Healthcheck
+	want := []string{"CMD", "/.wokku/wokku-probe", "probe", "--port", "3000", "--mode", "auto", "--host", "a.wokku.app"}
+	if hc == nil || !reflect.DeepEqual(hc.Test, want) {
+		t.Fatalf("test = %+v", hc)
+	}
+	if hc.IntervalSec != 30 || hc.TimeoutSec != 10 || hc.Retries != 3 || hc.StartPeriodSec != 300 || !spec.ProbeMount {
+		t.Fatalf("timings/mount wrong: %+v mount=%v", hc, spec.ProbeMount)
+	}
+}
+
+func TestHealthPathMode(t *testing.T) {
+	withProbe(t, true)
+	p, sp := healthParams(&HealthParams{Mode: "path", Path: "/up", Port: 3000, Host: "a.wokku.app"})
+	got := p.specFor("web", sp, nil, false).Healthcheck.Test
+	want := []string{"CMD", "/.wokku/wokku-probe", "probe", "--port", "3000", "--mode", "path", "--path", "/up", "--host", "a.wokku.app"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestHealthOffOrNoProbeOrNoPortSkipsCheck(t *testing.T) {
+	withProbe(t, true)
+	for _, h := range []*HealthParams{{Mode: "off", Port: 3000}, {Mode: "auto"}} {
+		p, sp := healthParams(h)
+		if s := p.specFor("web", sp, nil, false); s.Healthcheck != nil || s.ProbeMount {
+			t.Fatalf("%+v: want no check, got %+v", h, s.Healthcheck)
+		}
+	}
+	withProbe(t, false)
+	p, sp := healthParams(&HealthParams{Mode: "path", Path: "/up", Port: 3000})
+	if s := p.specFor("web", sp, nil, false); s.Healthcheck != nil || s.ProbeMount {
+		t.Fatal("probe binary missing on host: must not ship a check that cannot run")
+	}
+}
+
+func TestTemplateHealthcheckWins(t *testing.T) {
+	withProbe(t, true)
+	p, sp := healthParams(&HealthParams{Mode: "path", Path: "/up", Port: 3000})
+	tmpl := &Healthcheck{Test: []string{"CMD-SHELL", "curl -f localhost:3000"}, IntervalSec: 10}
+	sp.Healthcheck = tmpl
+	spec := p.specFor("web", sp, nil, false)
+	if spec.Healthcheck != tmpl || spec.ProbeMount {
+		t.Fatalf("template must win: %+v mount=%v", spec.Healthcheck, spec.ProbeMount)
+	}
+}
+
+func TestImageHealthcheckWinsOverAuto(t *testing.T) {
+	withProbe(t, true)
+	f := &fakeSwarm{imageHC: map[string]bool{"img": true}}
+	p, sp := healthParams(&HealthParams{Mode: "auto", Port: 3000})
+	p.Services = map[string]ServiceParams{"web": sp}
+	if _, err := Converge(context.Background(), f, p); err != nil {
+		t.Fatal(err)
+	}
+	if s := f.createdSpec("wokku-a-web"); s.Healthcheck != nil || s.ProbeMount {
+		t.Fatalf("image HEALTHCHECK must win over auto: %+v", s.Healthcheck)
+	}
+
+	f = &fakeSwarm{imageHC: map[string]bool{"img": true}}
+	sp.Health = &HealthParams{Mode: "path", Path: "/up", Port: 3000}
+	p.Services = map[string]ServiceParams{"web": sp}
+	if _, err := Converge(context.Background(), f, p); err != nil {
+		t.Fatal(err)
+	}
+	if s := f.createdSpec("wokku-a-web"); s.Healthcheck == nil || !s.ProbeMount {
+		t.Fatal("owner path must win over the image HEALTHCHECK")
+	}
+}
+
+// ourCheckRollback: an auto-check app whose update Swarm rolled back.
+func ourCheckRollback(t *testing.T, f *fakeSwarm, imageHC bool) (ConvergeParams, error) {
+	t.Helper()
+	withProbe(t, true)
+	f.imageHC = map[string]bool{"img": imageHC}
+	f.live = []ServiceInfo{{Name: "wokku-a-web", App: "a", Process: "web", Image: "old", Replicas: 1, SpecHash: "old"}}
+	f.rollouts = map[string][]RolloutStatus{"wokku-a-web": {{State: "rollback_completed", StartedAt: time.Now(), Message: "rollback completed"}}}
+	p, sp := healthParams(&HealthParams{Mode: "auto", Port: 3000, Host: "a.wokku.app"})
+	p.Services = map[string]ServiceParams{"web": sp}
+	_, err := Converge(context.Background(), f, p)
+	return p, err
+}
+
+func TestRolloutFailOurCheckOldAlsoFails(t *testing.T) {
+	f := &fakeSwarm{reason: ourProbeReason + "no answer on port 3000 (connection refused)", probeLine: "no answer on port 3000 (connection refused)"}
+	_, err := ourCheckRollback(t, f, false)
+	if !errors.Is(err, ErrHealthCheckUnsuitable) || errors.Is(err, ErrRolloutFailed) {
+		t.Fatalf("err = %v, want ErrHealthCheckUnsuitable", err)
+	}
+	if !strings.HasPrefix(err.Error(), "wokku-a-web: ") || !strings.HasSuffix(err.Error(), " — reason: no answer on port 3000 (connection refused)") {
+		t.Fatalf("message shape: %q", err)
+	}
+	if want := (HealthParams{Mode: "auto", Port: 3000, Host: "a.wokku.app"}); len(f.probed) != 1 || f.probed[0] != want {
+		t.Fatalf("probed = %+v", f.probed)
+	}
+}
+
+func TestRolloutFailOurCheckOldPasses(t *testing.T) {
+	f := &fakeSwarm{reason: ourProbeReason + "no answer on port 3000 (timeout)", probeOK: true}
+	_, err := ourCheckRollback(t, f, false)
+	if !errors.Is(err, ErrRolloutFailed) || errors.Is(err, ErrHealthCheckUnsuitable) {
+		t.Fatalf("err = %v, want ErrRolloutFailed", err)
+	}
+	if len(f.probed) != 1 {
+		t.Fatalf("old version must be probed once, got %d", len(f.probed))
+	}
+}
+
+func TestRolloutFailImageCheckNoProbe(t *testing.T) {
+	f := &fakeSwarm{reason: "the app's own health check failed: boom (the image's HEALTHCHECK)"}
+	_, err := ourCheckRollback(t, f, true)
+	if !errors.Is(err, ErrRolloutFailed) || len(f.probed) != 0 {
+		t.Fatalf("err = %v probed = %d; image HEALTHCHECK must never trigger the probe", err, len(f.probed))
+	}
+	// Our check mounted but the task died for another reason: no probe either.
+	f = &fakeSwarm{reason: "exited with code 1"}
+	if _, err = ourCheckRollback(t, f, false); !errors.Is(err, ErrRolloutFailed) || len(f.probed) != 0 {
+		t.Fatalf("err = %v probed = %d", err, len(f.probed))
+	}
+}
+
+func TestProbeErrorTreatedAsRolloutFailed(t *testing.T) {
+	f := &fakeSwarm{reason: ourProbeReason + "no answer on port 3000 (timeout)", probeErr: errors.New("no running task")}
+	if _, err := ourCheckRollback(t, f, false); !errors.Is(err, ErrRolloutFailed) || errors.Is(err, ErrHealthCheckUnsuitable) {
+		t.Fatalf("err = %v, want ErrRolloutFailed", err)
+	}
+}
+
+func TestRolloutFailOldTaskStartedAfterRolloutNotJudged(t *testing.T) {
+	f := &fakeSwarm{reason: ourProbeReason + "no answer on port 3000 (timeout)", probeLine: "no answer on port 3000 (timeout)",
+		oldTaskAt: time.Now()} // recreated by the rollback, after `since`
+	_, err := ourCheckRollback(t, f, false)
+	if !errors.Is(err, ErrRolloutFailed) || errors.Is(err, ErrHealthCheckUnsuitable) || len(f.probed) != 0 {
+		t.Fatalf("err = %v probed = %d; a task started during the rollout must not be judged", err, len(f.probed))
+	}
+}
+
+func TestServingContainers(t *testing.T) {
+	since := time.Now()
+	mk := func(id string, at time.Time, state swarm.TaskState) swarm.Task {
+		var tk swarm.Task
+		tk.CreatedAt = at
+		tk.Status.State = state
+		tk.Status.ContainerStatus = &swarm.ContainerStatus{ContainerID: id}
+		return tk
+	}
+	got := servingContainers([]swarm.Task{
+		mk("new", since, swarm.TaskStateRunning),
+		mk("old", since.Add(-time.Hour), swarm.TaskStateRunning),
+		mk("starting", since.Add(-time.Hour), swarm.TaskStateStarting),
+	}, since)
+	if !reflect.DeepEqual(got, []string{"old"}) {
+		t.Fatalf("got %v", got)
 	}
 }

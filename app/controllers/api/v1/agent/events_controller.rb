@@ -43,20 +43,23 @@ module Api
           # dedupes crash capture the same way) — skip the write for a
           # repeat report of the same death, but still run the alert path
           # so debounce, not dedupe, is what suppresses a repeat alert.
+          unhealthy = ActiveModel::Type::Boolean.new.cast(event[:unhealthy]) || false
           unless CrashEvent.where(container_id: container_id).exists?
             CrashEvent.create!(
               app_record: app,
               container_id: container_id,
               exit_code: exit_code,
               oom_killed: ActiveModel::Type::Boolean.new.cast(event[:oom_killed]) || false,
+              unhealthy: unhealthy,
               exited_at: parse_ts(event[:exited_at]) || Time.current,
               log_excerpt: event[:log_excerpt].to_s[0, MAX_EXCERPT_BYTES].presence
             )
           end
-          alert_once(app)
+          alert_once(app, unhealthy)
+          HealthCheckDeathFallbackJob.perform_later(app.id) if unhealthy && HealthCheckDeathFallbackJob.applies?(app)
           true
         rescue ActiveRecord::RecordNotUnique
-          alert_once(app)
+          alert_once(app, unhealthy)
           true
         end
 
@@ -74,11 +77,11 @@ module Api
         # Same cache key as CrashLoopDetectorJob#alerted_key so the two
         # paths (event-driven here, poll-driven there) share one
         # per-app, per-hour alert budget.
-        def alert_once(app)
+        def alert_once(app, unhealthy)
           key = "crashloop:alerted:#{app.id}"
           return if Rails.cache.read(key)
           Rails.cache.write(key, true, expires_in: 1.hour)
-          fire_resource_alert(app.team, "app_crashed", app)
+          fire_resource_alert(app.team, "app_crashed", app, unhealthy ? { "reason" => "unhealthy" } : {})
         end
 
         def parse_ts(raw)

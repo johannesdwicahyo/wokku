@@ -1,0 +1,41 @@
+<%# Health check setting (auto / path / off). Linked from HealthCheckMailer via #health-check. %>
+<div id="health-check" class="border border-line bg-paper rounded-md mb-6 overflow-hidden">
+  <div class="px-5 py-3.5 border-b border-line">
+    <h3 class="text-sm font-bold text-ink">Health check</h3>
+    <p class="text-[11.5px] text-dim mt-0.5">
+      A new version only takes traffic once it answers.
+      Now: <span class="text-ink font-semibold"><%= app.health_check_mode == "path" ? "GET #{app.health_check_path}" : app.health_check_mode %></span>
+    </p>
+  </div>
+  <div class="p-5 space-y-3">
+    <% if app.health_check_fallback_at && app.health_check_mode == "off" %>
+      <p class="text-[12px] text-ink border border-warn bg-warn-soft rounded-md px-3 py-2">
+        Turned off automatically on <%= l(app.health_check_fallback_at.to_date, format: :long) %>: <%= app.health_check_fallback_reason %>
+      </p>
+    <% end %>
+    <% if policy(app).update? %>
+      <%= form_with url: dashboard_app_health_check_path(app), method: :patch, class: "space-y-2 text-[12.5px]" do %>
+        <label class="flex items-center gap-2">
+          <%= radio_button_tag :health_check_mode, "auto", app.health_check_mode == "auto" %>
+          Automatic: any HTTP answer passes
+        </label>
+        <label class="flex items-center gap-2">
+          <%= radio_button_tag :health_check_mode, "path", app.health_check_mode == "path" %>
+          Path, must answer 2xx/3xx:
+          <%= text_field_tag :health_check_path, app.health_check_path, placeholder: "/up", maxlength: 200, "aria-label": "Health check path",
+                class: "w-40 border border-dark-line rounded px-1.5 py-0.5 bg-paper font-mono focus:outline-none focus:border-accent" %>
+        </label>
+        <label class="flex items-center gap-2">
+          <%= radio_button_tag :health_check_mode, "off", app.health_check_mode == "off" %>
+          Off
+        </label>
+        <%= submit_tag "Save", class: Atoms::ButtonComponent.new(variant: :outline, size: :sm).classes %>
+      <% end %>
+      <% if flash[:health_check_saved] && !app.created? && !app.stopped? %>
+        <%= button_to "Restart now to apply", restart_dashboard_app_path(app), method: :post,
+              data: { turbo_submits_with: "Restarting…" },
+              class: Atoms::ButtonComponent.new(variant: :primary, size: :sm).classes %>
+      <% end %>
+    <% end %>
+  </div>
+</div>

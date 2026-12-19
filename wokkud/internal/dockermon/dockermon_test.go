@@ -14,12 +14,15 @@ import (
 )
 
 type fakeAPI struct {
-	oom  bool
-	logs string
-	err  error
+	oom       bool
+	unhealthy bool
+	logs      string
+	err       error
 }
 
-func (f *fakeAPI) OOMKilled(ctx context.Context, id string) (bool, error) { return f.oom, f.err }
+func (f *fakeAPI) DeathState(ctx context.Context, id string) (bool, bool, error) {
+	return f.oom, f.unhealthy, f.err
+}
 func (f *fakeAPI) LastLogs(ctx context.Context, id string, n int) (string, error) {
 	return f.logs, f.err
 }
@@ -51,6 +54,16 @@ func TestBuildEventCarriesAppLabel(t *testing.T) {
 	})
 	if ev.App != "myapp" {
 		t.Fatalf("app label not propagated: %+v", ev)
+	}
+}
+
+func TestDieEventCarriesUnhealthy(t *testing.T) {
+	ev := buildEvent(context.Background(), &fakeAPI{unhealthy: true}, dieInfo{ContainerID: "c", ExitCode: 137})
+	if !ev.Unhealthy || ev.OOMKilled {
+		t.Fatalf("want unhealthy kill: %+v", ev)
+	}
+	if ev = buildEvent(context.Background(), &fakeAPI{}, dieInfo{ContainerID: "c"}); ev.Unhealthy {
+		t.Fatalf("healthy death must not be labelled: %+v", ev)
 	}
 }
 

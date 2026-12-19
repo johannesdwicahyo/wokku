@@ -14,10 +14,8 @@ module Dashboard
     def update
       authorize @app, :update?
 
-      # Apps run on Swarm — container healthchecks land with the wokkud
-      # agent batch.
-      redirect_to dashboard_app_checks_path(@app),
-        alert: "Health checks for this app are managed by the Swarm runtime — configurable healthchecks are coming soon."
+      # dokku checks are gone; the health check setting replaces them.
+      redirect_to dashboard_app_checks_path(@app), alert: @app.health_check_setting_hint
     rescue => e
       redirect_to dashboard_app_checks_path(@app), alert: "Failed to update checks: #{e.message}"
     end

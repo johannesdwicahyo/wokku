@@ -219,6 +219,15 @@ RSpec.describe Deploys::BuildAndConverge do
         /health check failed \(Health check exceeded timeout \(5s\) \(the image's HEALTHCHECK\)\).*longer --timeout\/--start-period/m)
     end
 
+    it "explains a missed Wokku health check" do
+      fail_rollout!("#{base} — reason: the app didn't answer its health check: GET /up returned 500")
+      expect { service.call }.to raise_error(Deploys::BuildAndConverge::RolledBack) { |e|
+        expect(e.message).to include("The new version never answered its health check (GET /up returned 500). " \
+          "The previous version is still running. If your app needs more time or a specific path, " \
+          "set one with `wokku health:set #{app_record.name} /path`, or turn the check off.")
+      }
+    end
+
     it "suggests a bigger box on OOM" do
       fail_rollout!("#{base} — reason: ran out of memory (killed at the memory limit)")
       expect { service.call }.to raise_error(Deploys::BuildAndConverge::RolledBack, /ran out of memory.*bigger box size/m)
@@ -227,6 +236,33 @@ RSpec.describe Deploys::BuildAndConverge do
     it "keeps the generic sentence without a reason" do
       fail_rollout!(base)
       expect { service.call }.to raise_error(Deploys::BuildAndConverge::RolledBack, /did not start, so the previous version is still running — check the app's logs/)
+    end
+  end
+
+  # health_check_unsuitable that Lifecycle::Ops did not fall back (path mode, or
+  # the app passed / was fallen back before): the old version still serves.
+  describe "unsuitable health check without fallback" do
+    let(:error) { "wokku-x-web: health check doesn't suit this app: the running version fails it too; Swarm kept the previous version — reason: GET /up returned 404" }
+
+    before do
+      op = instance_double(LifecycleOp, kind: "stack.converge", error: error, error_code: "health_check_unsuitable", result: {})
+      allow(service).to receive(:wokkud_build).and_raise(::Lifecycle::Ops::Failed.new(op))
+      allow(service).to receive(:refuse_ban_evasion!)
+      allow(service).to receive(:wokkud_build?).and_return(true)
+    end
+
+    it "is a rollback with a path-check explanation in path mode" do
+      app_record.update!(health_check_mode: "path", health_check_path: "/up")
+      expect { service.call }.to raise_error(Deploys::BuildAndConverge::RolledBack) { |e|
+        expect(e.message).to include("The new version didn't pass its health check (GET /up returned 404), and the running version fails it too — " \
+          "check the health path (wokku health:set #{app_record.name} /path) or turn the check off.")
+      }
+    end
+
+    it "is a rollback for an auto app that passed before" do
+      app_record.update!(health_check_passed_at: 1.day.ago)
+      expect { service.call }.to raise_error(Deploys::BuildAndConverge::RolledBack,
+        /didn't pass its health check \(GET \/up returned 404\), and the running version fails it too/)
     end
   end
 
