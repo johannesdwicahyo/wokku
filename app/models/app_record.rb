@@ -318,8 +318,11 @@ class AppRecord < ApplicationRecord
   end
 
   # The automatic check may still be turned off for this app (at most once, never after a pass).
+  # Only on a host whose checks are on: with the flag off no check ever ran, so a
+  # slow wake or crash must not "fall back" (and email the owner) from nothing.
   def health_check_fallback_eligible?
-    health_check_mode == "auto" && health_check_passed_at.nil? && health_check_fallback_at.nil?
+    health_check_mode == "auto" && health_check_passed_at.nil? && health_check_fallback_at.nil? &&
+      server&.auto_healthchecks_enabled? == true
   end
 
   # Where owners set the check now that dokku's checks endpoints are retired.

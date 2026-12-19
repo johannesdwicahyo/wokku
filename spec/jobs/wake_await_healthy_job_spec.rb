@@ -12,6 +12,7 @@ RSpec.describe WakeAwaitHealthyJob, type: :job do
     app.dyno_allocations.create!(process_type: "web", count: 1, dyno_tier: create(:dyno_tier, sleeps: true))
     app.update!(status: :sleeping, woke_at: woke, health_check_mode: "auto", health_check_passed_at: nil,
                 health_check_fallback_at: nil, live_containers: [ web ], live_containers_at: Time.current)
+    app.server.update_columns(auto_healthchecks_enabled: true)
   end
 
   it "routes once a fresh heartbeat shows the web task running, scheduling nothing" do
@@ -35,6 +36,13 @@ RSpec.describe WakeAwaitHealthyJob, type: :job do
     app.update!(live_containers: [ web.merge("state" => "starting") ])
     expect { described_class.perform_now(app.id, 1.second.ago.iso8601) }
       .to have_enqueued_job(described_class).with(app.id, anything, String).at(woke + 420.seconds)
+    expect(app.reload).to be_running
+  end
+
+  it "at the deadline schedules no final check on a host whose checks are off" do
+    app.server.update_columns(auto_healthchecks_enabled: false)
+    app.update!(live_containers: [ web.merge("state" => "starting") ])
+    expect { described_class.perform_now(app.id, 1.second.ago.iso8601) }.not_to have_enqueued_job(described_class)
     expect(app.reload).to be_running
   end
 
