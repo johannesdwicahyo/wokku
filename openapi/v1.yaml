@@ -3051,7 +3051,8 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
     patch:
-      summary: Update an app (deploy_branch, health check; a changed name renames it)
+      summary: Update an app (deploy_branch, health check; a changed name renames
+        it)
       operationId: apps.update
       tags:
       - apps
@@ -7646,7 +7647,8 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         '422':
-          description: 'refused: set the health check with health_check_mode / health_check_path on PATCH /apps/{id}'
+          description: 'refused: set the health check with health_check_mode / health_check_path
+            on PATCH /apps/{id}'
           content:
             application/json:
               schema:
@@ -7685,7 +7687,8 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         '422':
-          description: 'refused: set the health check with health_check_mode / health_check_path on PATCH /apps/{id}'
+          description: 'refused: set the health check with health_check_mode / health_check_path
+            on PATCH /apps/{id}'
           content:
             application/json:
               schema:
