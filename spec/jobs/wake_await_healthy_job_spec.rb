@@ -4,7 +4,7 @@ require "rails_helper"
 
 RSpec.describe WakeAwaitHealthyJob, type: :job do
   let(:app) { app_records(:one) }
-  let(:woke) { 1.minute.ago }
+  let(:woke) { 1.minute.ago.floor(6) } # DB keeps microseconds; Linux clocks have nanoseconds
   let(:deadline) { (woke + 180.seconds).iso8601 }
   let(:web) { { "process" => "web", "state" => "running" } }
 
