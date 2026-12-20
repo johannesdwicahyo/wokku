@@ -17,9 +17,9 @@ RSpec.describe Api::V1::Serializers::AppMonitor do
 
     it "computes totals across aggregate buckets" do
       RequestAggregate.create!(app_record: app, bucket_start: 5.minutes.ago,
-        req_count: 100, p50_ms: 30, p95_ms: 120, error_4xx: 2, error_5xx: 1, bytes_sent_total: 50_000)
+        req_count: 100, count_2xx: 97, p50_ms: 30, p95_ms: 120, error_4xx: 2, error_5xx: 1, bytes_sent_total: 50_000)
       RequestAggregate.create!(app_record: app, bucket_start: 10.minutes.ago,
-        req_count: 200, p50_ms: 25, p95_ms: 180, error_4xx: 5, error_5xx: 0, bytes_sent_total: 80_000)
+        req_count: 200, count_2xx: 95, p50_ms: 25, p95_ms: 180, error_4xx: 5, error_5xx: 0, bytes_sent_total: 80_000)
 
       result = described_class.new(app).call
 
@@ -27,7 +27,7 @@ RSpec.describe Api::V1::Serializers::AppMonitor do
       expect(result[:totals][:p95_ms]).to eq(180) # max of bucket p95s
       expect(result[:totals][:error_4xx]).to eq(7)
       expect(result[:totals][:error_5xx]).to eq(1)
-      expect(result[:totals][:error_rate]).to be_within(0.0001).of(8.0 / 300.0)
+      expect(result[:totals][:error_rate]).to be_within(0.0001).of(8.0 / 200.0) # classified requests, the same source as the error counts
       expect(result[:totals][:rpm]).to eq((300.0 / (86400.0 / 60)).round(2))
       expect(result[:buckets].size).to eq(2)
     end

@@ -39,12 +39,14 @@ module Dashboard
         err_4xx   = buckets.sum(&:error_4xx)
         err_5xx   = buckets.sum(&:error_5xx)
         rpm = (req_count.to_f / (@window / 60)).round(1)
+        # Classified counts come from the same tracker as the error counts.
+        classified = buckets.sum(&:total_classified)
 
         {
           req_count: req_count,
           rpm: rpm,
           p95_ms: Traffic::Series.percentile(buckets, 0.95),
-          error_rate: req_count.zero? ? 0.0 : (err_4xx + err_5xx).to_f / req_count,
+          error_rate: classified.zero? ? 0.0 : (err_4xx + err_5xx).to_f / classified,
           error_4xx: err_4xx,
           error_5xx: err_5xx
         }

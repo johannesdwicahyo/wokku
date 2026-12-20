@@ -55,7 +55,7 @@ class RequestAggregate < ApplicationRecord
   end
 
   def error_rate
-    return 0.0 if req_count.zero?
-    error_total.to_f / req_count
+    return 0.0 if total_classified.zero?
+    error_total.to_f / total_classified
   end
 end
