@@ -15,8 +15,18 @@ RSpec.describe HealthCheckDeathFallbackJob, type: :job do
     expect(Lifecycle::Ops).to have_received(:converge!).with(app, restart: true)
   end
 
+  # The status reconciler can mark the app crashed before the kill lands
+  # (2026-12-19: a non-HTTP first deploy crash-looped with no fallback).
+  it "falls back for an app already marked crashed" do
+    app.update!(status: :crashed)
+    described_class.perform_now(app.id)
+    expect(Apps::HealthCheckFallback).to have_received(:call)
+    expect(Lifecycle::Ops).to have_received(:converge!).with(app, restart: true)
+  end
+
   {
-    "the app is not running" => { status: :sleeping },
+    "the app is asleep" => { status: :sleeping },
+    "the app was stopped" => { status: :stopped },
     "the check is not auto" => { health_check_mode: "path", health_check_path: "/up" },
     "the check passed before" => { health_check_passed_at: 1.day.ago },
     "the app was already fallen back" => { health_check_fallback_at: 1.day.ago }

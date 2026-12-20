@@ -6,7 +6,8 @@ class HealthCheckDeathFallbackJob < ApplicationJob
 
   # Live ops are rollouts: wokkud's unsuitable path decides those.
   def self.applies?(app)
-    app.running? && app.health_check_fallback_eligible? && !app.lifecycle_ops.where(status: %i[pending claimed]).exists?
+    # crashed too: the status reconciler can flip it before the kill lands.
+    (app.running? || app.crashed?) && app.health_check_fallback_eligible? && !app.lifecycle_ops.where(status: %i[pending claimed]).exists?
   end
 
   def perform(app_record_id)
