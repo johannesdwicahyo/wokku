@@ -27,9 +27,14 @@ class ReconcileAppStatusesJob < ApplicationJob
       web_running = Array(app.live_containers).any? do |c|
         c["state"] == "running" && (!web_expected || c["process"] == "web")
       end
+      # A task inside its health check start period reports "starting":
+      # not crashed yet, but not proof of recovery either.
+      web_starting = Array(app.live_containers).any? do |c|
+        c["state"] == "starting" && (!web_expected || c["process"] == "web")
+      end
       status = app.status.to_s
 
-      if status == "running" && !web_running
+      if status == "running" && !web_running && !web_starting
         app.update!(status: :crashed)
         discrepancies << "AppRecord #{app.id} (#{app.name}) status=running but no running web task -> :crashed"
       elsif status == "crashed" && web_running

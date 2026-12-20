@@ -32,6 +32,24 @@ RSpec.describe ReconcileAppStatusesJob, type: :job do
       expect(app.reload.status).to eq("crashed")
     end
 
+    it "leaves a running app alone while its web task is still starting (health check start period)" do
+      app = make_flagged(name: "swarmed", status: :running,
+        tasks: [ { "process" => "web", "state" => "starting" } ])
+
+      described_class.perform_now(server.id)
+
+      expect(app.reload.status).to eq("running")
+    end
+
+    it "does not flip crashed -> running on a task that is only starting" do
+      app = make_flagged(name: "swarmed", status: :crashed,
+        tasks: [ { "process" => "web", "state" => "starting" } ])
+
+      described_class.perform_now(server.id)
+
+      expect(app.reload.status).to eq("crashed")
+    end
+
     it "flips crashed -> running when the web task recovers" do
       app = make_flagged(name: "swarmed", status: :crashed,
         tasks: [ { "process" => "web", "state" => "running" } ])
