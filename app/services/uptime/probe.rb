@@ -17,18 +17,30 @@ module Uptime
     TIMEOUT = 5
     MAX_REDIRECTS = 3
 
-    Result = Struct.new(:up, :failure_kind, keyword_init: true) do
+    # codes: every status the probed host answered, redirect hops included —
+    # Caddy counts each one, so traffic stats subtract each one.
+    Result = Struct.new(:up, :failure_kind, :codes, keyword_init: true) do
       def up? = up
     end
 
     def self.call(url)
-      new.call(url)
+      probe = new
+      probe.call(url).tap { |r| r.codes = probe.codes }
+    end
+
+    attr_reader :codes
+
+    def initialize
+      @codes = []
     end
 
     def call(url, ssl_retry_left: true)
+      host = URI(url).hostname
+      hop_host = nil
       response = SsrfFilter.get(url,
         max_redirects: MAX_REDIRECTS,
-        http_options: { open_timeout: TIMEOUT, read_timeout: TIMEOUT })
+        http_options: { open_timeout: TIMEOUT, read_timeout: TIMEOUT },
+        request_proc: ->(req) { hop_host = req["host"] }) { |res| @codes << res.code.to_i if hop_host == host }
 
       return Result.new(up: true) if response.code.to_i < 500
 

@@ -28,19 +28,29 @@ module Apps
 
     # UptimeCheckJob probes each always-on app once a minute through Caddy —
     # ~1,440 requests/day that aren't traffic. Probes are tallied in the
-    # shared cache and subtracted here.
+    # shared cache: the request total is subtracted here, the per-status-class
+    # tallies by TrafficTracker. codes = what the app answered (one per
+    # redirect hop); none means no answer, still counted as one request.
     def self.probe_key(app) = "uptime_probes:#{app.id}"
 
-    def self.note_probe(app)
-      Rails.cache.increment(probe_key(app), 1, expires_in: 1.day)
+    def self.note_probe(app, codes)
+      Rails.cache.increment(probe_key(app), [ codes.size, 1 ].max, expires_in: 1.day)
+      codes.each do |code|
+        klass = "#{code / 100}xx"
+        Rails.cache.increment("#{probe_key(app)}:#{klass}", 1, expires_in: 1.day) if TrafficTracker::CLASSES.include?(klass)
+      end
     end
 
-    def self.peek_probes(app) = Rails.cache.read(probe_key(app), raw: true).to_i
+    def self.take_probes(app) = take(probe_key(app))
 
-    def self.take_probes(app)
-      probes = Rails.cache.read(probe_key(app), raw: true).to_i
-      Rails.cache.decrement(probe_key(app), probes) if probes.positive?
-      probes
+    def self.take_probe_classes(app)
+      TrafficTracker::CLASSES.index_with { |c| take("#{probe_key(app)}:#{c}") }
+    end
+
+    def self.take(key)
+      n = Rails.cache.read(key, raw: true).to_i
+      Rails.cache.decrement(key, n) if n.positive?
+      n
     end
 
     # Adds to the app's 5-minute request bucket, which feeds 24h totals.

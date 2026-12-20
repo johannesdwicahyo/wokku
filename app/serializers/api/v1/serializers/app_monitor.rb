@@ -44,7 +44,8 @@ module Api
           p95       = Traffic::Series.percentile(buckets, 0.95)
           p50       = Traffic::Series.percentile(buckets, 0.5)
           rpm       = (req_count.to_f / (WINDOW.to_f / 60)).round(2)
-          error_rate = req_count.zero? ? 0.0 : (err_4xx + err_5xx).to_f / req_count
+          classified = buckets.sum(&:total_classified)
+          error_rate = classified.zero? ? 0.0 : (err_4xx + err_5xx).to_f / classified
 
           {
             req_count: req_count, rpm: rpm,

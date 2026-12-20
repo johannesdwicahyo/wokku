@@ -57,19 +57,21 @@ RSpec.describe Apps::TrafficTracker do
     expect(app.reload.traffic_seen["count"]).to eq(5012)
   end
 
-  it "subtracts uptime probes from count_2xx without draining the counter" do
-    3.times { Apps::VisitTracker.note_probe(app) }
+  it "subtracts uptime probes from the class they were answered with, draining only the class tallies" do
+    Apps::VisitTracker.note_probe(app, [ 301, 200 ])
+    Apps::VisitTracker.note_probe(app, [ 404 ])
     call({ "shop.wokku.app" => entry(n2xx: 10) })
-    call({ "shop.wokku.app" => entry(n2xx: 20) }, now: t0 + 60)
-    expect(row.count_2xx).to eq(7)
-    expect(Apps::VisitTracker.take_probes(app)).to eq(3)
+    call({ "shop.wokku.app" => entry(n2xx: 20, n3xx: 1, n4xx: 3) }, now: t0 + 60)
+    expect([ row.count_2xx, row.count_3xx, row.error_4xx ]).to eq([ 9, 0, 2 ])
+    expect(Apps::VisitTracker.take_probe_classes(app).values).to all(eq(0))
+    expect(Apps::VisitTracker.take_probes(app)).to eq(3) # req_count side untouched
   end
 
-  it "floors count_2xx at 0 when probes exceed the delta" do
-    3.times { Apps::VisitTracker.note_probe(app) }
+  it "floors each class at 0 when probes exceed the delta" do
+    3.times { Apps::VisitTracker.note_probe(app, [ 404 ]) }
     call({ "shop.wokku.app" => entry(n2xx: 10) })
-    call({ "shop.wokku.app" => entry(n2xx: 12) }, now: t0 + 60)
-    expect(row.count_2xx).to eq(0)
+    call({ "shop.wokku.app" => entry(n2xx: 12, n4xx: 1) }, now: t0 + 60)
+    expect([ row.count_2xx, row.error_4xx ]).to eq([ 2, 0 ])
   end
 
   it "flags asleep_or_waking when sleeping or woken in this or the previous bucket" do

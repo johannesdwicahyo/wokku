@@ -65,4 +65,28 @@ RSpec.describe Uptime::Probe do
     expect(described_class.call("https://app.example.com/")).to be_up
     expect(SsrfFilter).to have_received(:get).with("https://app.example.com/", hash_including(max_redirects: 3))
   end
+
+  it "records every status our host answered, redirect hops included, but not other hosts" do
+    allow(SsrfFilter).to receive(:get) do |_url, opts, &blk|
+      [ [ "app.example.com", 301 ], [ "app.example.com", 302 ], [ "sso.other.com", 200 ] ].each do |host, code|
+        opts[:request_proc].call({ "host" => host })
+        blk.call(resp(code))
+      end
+      resp(200)
+    end
+    result = described_class.call("https://app.example.com/")
+    expect(result).to be_up
+    expect(result.codes).to eq([ 301, 302 ])
+  end
+
+  it "keeps the codes seen before a failure" do
+    allow(SsrfFilter).to receive(:get) do |_url, opts, &blk|
+      opts[:request_proc].call({ "host" => "app.example.com" })
+      blk.call(resp(301))
+      raise Net::ReadTimeout
+    end
+    result = described_class.call("https://app.example.com/")
+    expect(result.failure_kind).to eq(:timeout)
+    expect(result.codes).to eq([ 301 ])
+  end
 end

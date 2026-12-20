@@ -64,17 +64,17 @@ module Apps
 
     def self.write(app, delta, now, gap:)
       start = RequestAggregate.bucket_for(now)
-      probes = VisitTracker.peek_probes(app)
+      probes = VisitTracker.take_probe_classes(app)
       # Cumulative -> per-bucket counts.
       cum = delta["buckets"]
       per = cum.each_with_index.map { |n, i| [ n - (i.zero? ? 0 : cum[i - 1]), 0 ].max }
       # Maintenance (static 503) and stopped (502) errors are the customer's choice, not an outage.
       asleep = app.sleeping? || app.stopped? || app.maintenance_mode? ||
         (app.woke_at.present? && app.woke_at >= start - RequestAggregate::BUCKET_SECONDS)
-      c = delta["classes"]
+      c = CLASSES.to_h { |k| [ k, [ delta["classes"][k] - probes[k], 0 ].max ] }
 
       # Race-safe: one atomic upsert; arrays are added element-wise in SQL.
-      row = RequestAggregate.connection.select_one(RequestAggregate.sanitize_sql([ <<~SQL, { id: app.id, start: start, c2: [ c["2xx"] - probes, 0 ].max, c3: c["3xx"], c4: c["4xx"], c5: c["5xx"], buckets: "{#{per.join(',')}}", sum: delta["sum"], asleep: asleep, gap: gap } ]))
+      row = RequestAggregate.connection.select_one(RequestAggregate.sanitize_sql([ <<~SQL, { id: app.id, start: start, c2: c["2xx"], c3: c["3xx"], c4: c["4xx"], c5: c["5xx"], buckets: "{#{per.join(',')}}", sum: delta["sum"], asleep: asleep, gap: gap } ]))
         INSERT INTO request_aggregates (app_record_id, bucket_start, count_2xx, count_3xx, error_4xx, error_5xx, duration_buckets, duration_sum, asleep_or_waking, gap, created_at)
         VALUES (:id, :start, :c2, :c3, :c4, :c5, CAST(:buckets AS integer[]), :sum, :asleep, :gap, now())
         ON CONFLICT (app_record_id, bucket_start) DO UPDATE SET
