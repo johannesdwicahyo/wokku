@@ -11,7 +11,7 @@ class PushNotificationService
     "app_recovered" => "App Recovered",
     "app_errors_high" => "Errors Spiking",
     "app_slow" => "App Slow",
-    "app_traffic_recovered" => "Traffic Back to Normal"
+    "app_traffic_recovered" => "Traffic Alert Recovered"
   }.freeze
 
   CATEGORIES = {

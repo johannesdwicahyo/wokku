@@ -60,7 +60,28 @@ RSpec.describe Traffic::Notifier do
     expect { described_class.call(alert, :closed) }.to have_enqueued_mail(TrafficMailer, :alert)
     name, ctx = events.first
     expect(name).to eq("app_traffic_recovered")
-    expect(Traffic::Message.body(name, ctx)).to start_with("shop is back to normal (errors 5.0%, p95 98 ms). Monitor: ")
+    expect(Traffic::Message.body(name, ctx)).to start_with("Errors on shop are back down: 5xx 5.0% of requests. Monitor: ")
+  end
+
+  it "says which alert recovered, and names one that is still open instead of calling it normal" do
+    slow = create(:app_traffic_alert, app_record: app, kind: "slow", opened_at: 1.hour.ago, closed_at: Time.current)
+    ctx = described_class.context(slow, :closed)
+    expect(Traffic::Message.body("app_traffic_recovered", ctx)).to start_with("shop is fast again.")
+    expect(ctx).not_to have_key("still_open")
+
+    ctx = described_class.context(alert, :closed) # errors_high closes while slow...
+    expect(ctx).not_to have_key("still_open")
+    slow.update!(closed_at: nil)
+    ctx = described_class.context(alert, :closed) # ...is still open
+    body = Traffic::Message.body("app_traffic_recovered", ctx)
+    expect(body).to start_with("Errors on shop are back down. Still open: slow responses.")
+    expect(body).not_to include("normal")
+  end
+
+  it "uses a per-kind recovery subject" do
+    alert.update!(notified_at: 1.hour.ago, closed_at: Time.current)
+    mail = TrafficMailer.alert(alert, "app_traffic_recovered", [ "a@example.com" ])
+    expect(mail.subject).to eq("[Wokku] Errors on shop are back down")
   end
 
   it "formats slow alerts with and without a baseline, and the +Inf sentinel" do
@@ -92,7 +113,7 @@ RSpec.describe Traffic::Notifier do
     ctx = { "app_name" => "shop", "errors_pct" => "6.0%", "errors_count" => 60, "p95" => "850 ms", "baseline" => "200 ms" }
     job = NotifyJob.new
     expect(job.send(:build_message, nil, "app_slow", ctx)).to eq("shop got slower: p95 850 ms, usually 200 ms.")
-    expect(job.send(:build_message, nil, "app_traffic_recovered", ctx)).to eq("shop is back to normal (errors 6.0%, p95 850 ms).")
+    expect(job.send(:build_message, nil, "app_traffic_recovered", ctx.merge("kind" => "slow"))).to eq("shop is fast again: p95 850 ms.")
     expect(job.send(:build_message, nil, "app_errors_high", ctx)).to include("6.0% of requests to shop failed")
   end
 
