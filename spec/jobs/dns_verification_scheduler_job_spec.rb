@@ -16,4 +16,11 @@ RSpec.describe DnsVerificationSchedulerJob, type: :job do
 
     expect { described_class.perform_now }.to have_enqueued_job(DnsVerificationJob).exactly(1).times
   end
+
+  # One bulk enqueue per tick, not one INSERT round-trip per job (Sentry N+1).
+  it "enqueues in a single bulk call" do
+    allow(ActiveJob).to receive(:perform_all_later).and_call_original
+    described_class.perform_now
+    expect(ActiveJob).to have_received(:perform_all_later).once
+  end
 end

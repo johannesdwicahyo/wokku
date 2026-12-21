@@ -25,6 +25,8 @@ class DatastoreReconcileJob < ApplicationJob
     rescue Services::Ops::Failed => e
       handle_failure(db, e)
     rescue Services::Ops::Timeout, StandardError => e
+      # Deleted mid-sweep (the ensure op's insert lost its FK): nothing to supervise.
+      next if e.is_a?(ActiveRecord::InvalidForeignKey) && !DatabaseService.exists?(db.id)
       # Transient (docker/host/network): DO NOT flip status on an unknown
       # observation — a blip must never mass-mark services crashed.
       Rails.logger.warn("DatastoreReconcileJob: #{db.name} ensure transient: #{e.class} #{e.message}")

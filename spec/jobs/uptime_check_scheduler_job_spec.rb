@@ -34,4 +34,11 @@ RSpec.describe UptimeCheckSchedulerJob, type: :job do
     create(:domain, app_record: paid, hostname: "paid-p.wokku.app")
     expect { described_class.perform_now }.to have_enqueued_job(UptimeCheckJob).with(paid.id)
   end
+
+  # One bulk enqueue per tick, not one INSERT round-trip per job (Sentry N+1).
+  it "enqueues in a single bulk call" do
+    allow(ActiveJob).to receive(:perform_all_later).and_call_original
+    described_class.perform_now
+    expect(ActiveJob).to have_received(:perform_all_later).once
+  end
 end

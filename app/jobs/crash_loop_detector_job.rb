@@ -35,6 +35,7 @@ class CrashLoopDetectorJob < ApplicationJob
       crashes_5m[r[:app]]  += 1 if r[:age_seconds] <= TIER1_WINDOW
     end
 
+    healthy = []
     server.app_records.find_each do |app|
       c5 = crashes_5m[app.name]
       c15 = crashes_15m[app.name]
@@ -42,9 +43,11 @@ class CrashLoopDetectorJob < ApplicationJob
         tier1!(app, c5)
         circuit_break!(app, c15) if auto_stop_enabled? && c15 >= TIER2_COUNT
       elsif c5.zero? && c15.zero?
-        reset_episode(app)
+        healthy << app
       end
     end
+    # One batched delete per sweep, not two per healthy app (Sentry N+1).
+    Rails.cache.delete_multi(healthy.flat_map { |app| [ alerted_key(app), stopped_key(app) ] }) if healthy.any?
   rescue StandardError => e
     Rails.logger.warn("CrashLoopDetectorJob: #{server_id}: #{e.class}: #{e.message}")
     Sentry.capture_exception(e, level: :warning, extra: { server_id: server_id }) if defined?(Sentry)
@@ -122,11 +125,6 @@ class CrashLoopDetectorJob < ApplicationJob
                              level: :error, extra: { app_id: app.id, server: app.server.name })
     end
     Rails.cache.write(stopped_key(app), true, expires_in: 1.hour)
-  end
-
-  def reset_episode(app)
-    Rails.cache.delete(alerted_key(app))
-    Rails.cache.delete(stopped_key(app))
   end
 
   def alerted_key(app) = "crashloop:alerted:#{app.id}"

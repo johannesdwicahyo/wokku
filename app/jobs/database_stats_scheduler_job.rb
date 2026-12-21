@@ -5,11 +5,7 @@ class DatabaseStatsSchedulerJob < ApplicationJob
   queue_as :metrics
 
   def perform
-    DatabaseService
-      .where(service_type: DatabaseStatsCollectorJob::COLLECTORS.keys)
-      .where(status: :running)
-      .find_each do |db|
-        DatabaseStatsCollectorJob.perform_later(db.id)
-      end
+    ids = DatabaseService.where(service_type: DatabaseStatsCollectorJob::COLLECTORS.keys, status: :running).pluck(:id)
+    ActiveJob.perform_all_later(ids.map { |id| DatabaseStatsCollectorJob.new(id) })
   end
 end

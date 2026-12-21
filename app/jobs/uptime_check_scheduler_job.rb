@@ -21,6 +21,6 @@ class UptimeCheckSchedulerJob < ApplicationJob
     cap = [ candidates.count * 2, 20 ].max
     return if scheduler_saturated?("UptimeCheckJob", cap: cap)
 
-    candidates.pluck(:id).each { |id| UptimeCheckJob.perform_later(id) }
+    ActiveJob.perform_all_later(candidates.pluck(:id).map { |id| UptimeCheckJob.new(id) })
   end
 end

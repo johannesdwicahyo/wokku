@@ -49,6 +49,21 @@ RSpec.describe CrashLoopDetectorJob do
     described_class.perform_now(server.id)
   end
 
+  # Sentry 7P: resetting two debounce keys per healthy app was one DELETE
+  # each; batch them into one call per sweep.
+  it "clears every healthy app's debounce keys in one batched delete" do
+    other = create(:app_record, server: server, name: "calm", status: :running)
+    docker_output([])
+    cache = Rails.cache
+    allow(cache).to receive(:delete_multi).and_call_original
+    allow(cache).to receive(:delete).and_call_original
+    described_class.perform_now(server.id)
+    expect(cache).to have_received(:delete_multi).once.with(
+      a_collection_containing_exactly("crashloop:alerted:#{app.id}", "crashloop:stopped:#{app.id}",
+                                      "crashloop:alerted:#{other.id}", "crashloop:stopped:#{other.id}"))
+    expect(cache).not_to have_received(:delete)
+  end
+
   describe "crash capture" do
     it "records a CrashEvent (exit code, oom, log excerpt) for a newly-crashed container" do
       rows = [ { app: "loopy", crashed: true, age_seconds: 60, name: "loopy.web.1.aaa" } ]
