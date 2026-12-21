@@ -66,7 +66,20 @@ RSpec.describe "API::V1::Logs::Ingest", type: :request do
       expect(Log.where("container LIKE 'wokku-gone-app-%'")).to be_empty
     end
 
+    # Same late-shipping gap for a deleted dedicated database.
+    it "drops a database container's lines once that database is gone" do
+      create(:database_service, server: server, service_type: "postgres", name: "live-db", tier_name: "basic")
+      body = %w[dokku.postgres.live-db dokku.postgres.gone-db].map do |c|
+        { ts: "2026-05-25T12:00:00Z", container: c, message: "db" }
+      end.map(&:to_json).join("\n")
+      expect {
+        post "/api/v1/logs/ingest", params: body, headers: headers
+      }.to change { Log.count }.by(1)
+      expect(Log.where(container: "dokku.postgres.gone-db")).to be_empty
+    end
+
     it "keeps infra, datastore, one-off and cron lines that have no app" do
+      create(:database_service, server: server, service_type: "postgres", name: "some-db", tier_name: "basic")
       body = %w[wokku-registry wokku-buildkitd dokku.postgres.some-db dokku-shared-postgres
                 wokku-run-someapp-30aae4ba wokku-cron-785f0f55-ba67-4670-94a7-85bad04cb11a].map do |c|
         { ts: "2026-05-25T12:00:00Z", container: c, message: "kept" }
@@ -77,6 +90,7 @@ RSpec.describe "API::V1::Logs::Ingest", type: :request do
     end
 
     it "maps wokkud Swarm task names to the app; datastores and infra stay unattributed" do
+      create(:database_service, server: server, service_type: "postgres", name: "some-db", tier_name: "basic")
       body = [
         { ts: "2026-05-25T12:00:00Z", container: "wokku-#{app_record.name}-web.1.xi5r7cqjod", message: "web" },
         { ts: "2026-05-25T12:00:01Z", container: "wokku-#{app_record.name}-worker.1.ab12cd34", message: "worker" },

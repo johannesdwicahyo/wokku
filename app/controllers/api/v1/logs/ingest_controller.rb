@@ -30,6 +30,9 @@ module Api
         # An app's Swarm task (wokku-<app>-<proc>.<slot>.<task>). Unmatched means
         # the app is gone: Vector shipped its last lines after the delete, and
         # stored unattributed they'd outlive the app by the 30-day orphan window.
+        # A dedicated database's container. Same late-shipping gap: no such
+        # database on this server means it was deleted.
+        DB_CONTAINER = /\A\/?dokku\.[a-z0-9]+\.[^.\/]+\z/
         APP_TASK = /\A\/?wokku-(?!run-)[^.]+\.\d+\.[a-z0-9]+\z/
 
         def create
@@ -51,7 +54,7 @@ module Api
             line_text = line_text[0, MAX_LINE_BYTES]
 
             app_id = app_cache.fetch(container) { app_cache[container] = lookup_app_id(container) }
-            next if app_id.nil? && container.match?(APP_TASK)
+            next if app_id.nil? && (container.match?(APP_TASK) || deleted_database?(container))
 
             {
               server_id: @server.id,
@@ -95,6 +98,12 @@ module Api
         def lookup_app_id(container)
           @apps_by_name ||= @server.app_records.select(:id, :name).index_by(&:name)
           Hosts::ContainerNames.app_for(container, @apps_by_name)&.id
+        end
+
+        def deleted_database?(container)
+          return false unless container.match?(DB_CONTAINER)
+          @db_containers ||= @server.database_services.map(&:container_name).to_set
+          !@db_containers.include?(container.delete_prefix("/"))
         end
 
         def parse_ts(raw)

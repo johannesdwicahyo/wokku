@@ -48,6 +48,7 @@ class DatabaseService < ApplicationRecord
   after_update_commit  :broadcast_status_change, if: -> { saved_change_to_status? && creator_id.present? }
   after_create_commit  :broadcast_card_insert,    if: -> { creator_id.present? }
   after_destroy_commit :broadcast_card_remove,    if: -> { creator_id.present? }
+  after_destroy_commit :delete_container_logs, unless: -> { shared? || tier_name == "shared_host" }
 
   UUID_PATTERN = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
 
@@ -205,6 +206,12 @@ class DatabaseService < ApplicationRecord
   def disk_used_gb
     bytes = server&.vitals&.dig("volume_usage", data_dir)
     bytes && (bytes / 1024.0**3).round(2)
+  end
+
+  # Ingest stores a dedicated database's lines unattributed under its
+  # container name; they leave with it, not after the 30-day orphan window.
+  def delete_container_logs
+    Log.where(server_id: server_id, container: container_name).delete_all
   end
 
   def container_name
