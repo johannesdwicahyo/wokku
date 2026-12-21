@@ -26,7 +26,9 @@ module Api
         # wokkud's image scanner (`wokku-trivy-scan-<uuid>`) prints its JSON
         # report to stdout and reads it from `docker run` itself. Vector would
         # also ship it here: ~2.6M orphan rows per nightly scan (2026-12-07).
-        SKIP_CONTAINER = /\A\/?wokku-trivy-scan-\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
+        # `wokku-registry` is the host's image registry: ~20k access-log lines a
+        # day that no app or page shows (still in `docker logs` on the host).
+        SKIP_CONTAINER = /\A\/?(?:wokku-registry|wokku-trivy-scan-\h{8}-\h{4}-\h{4}-\h{4}-\h{12})\z/
         # An app's Swarm task (wokku-<app>-<proc>.<slot>.<task>). Unmatched means
         # the app is gone: Vector shipped its last lines after the delete, and
         # stored unattributed they'd outlive the app by the 30-day orphan window.
