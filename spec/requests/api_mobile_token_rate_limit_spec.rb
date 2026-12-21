@@ -2,6 +2,7 @@ require "rails_helper"
 
 RSpec.describe "Mobile token rate limit", type: :request do
   before do
+    freeze_time # a burst straddling a minute boundary splits the throttle window
     Rack::Attack.enabled = true
     Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
     Rack::Attack.reset!
