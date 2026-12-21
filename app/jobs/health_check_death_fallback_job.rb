@@ -16,5 +16,9 @@ class HealthCheckDeathFallbackJob < ApplicationJob
 
     Apps::HealthCheckFallback.call(app, reason: CrashEvent::UNHEALTHY_REASON)
     Lifecycle::Ops.converge!(app, restart: true)
+  rescue Lifecycle::Ops::Failed, Lifecycle::Ops::Busy => e
+    # The check is already off and the owner told; an app that can't start
+    # even without it is the crash-loop detector's to report, not ours.
+    Rails.logger.warn("HealthCheckDeathFallbackJob: #{app.name} restart without the check failed: #{e.class}: #{e.message}")
   end
 end

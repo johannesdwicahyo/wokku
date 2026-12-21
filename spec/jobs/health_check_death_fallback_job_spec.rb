@@ -45,6 +45,22 @@ RSpec.describe HealthCheckDeathFallbackJob, type: :job do
     expect(Apps::HealthCheckFallback).not_to have_received(:call)
   end
 
+  # 2026-12-20 (Sentry 8H): an app that can't start even without the check
+  # failed the restart and the job raised. The check is off and the owner
+  # was told; the crash-loop detector owns the app from here.
+  {
+    "Failed" => -> { Lifecycle::Ops::Failed.new(instance_double("LifecycleOp", kind: "stack.converge", error: "rolled back", error_code: "rollout_failed")) },
+    "Busy" => -> { Lifecycle::Ops::Busy.new(app) }
+  }.each do |name, err|
+    it "logs instead of raising when the restart fails (#{name})" do
+      allow(Lifecycle::Ops).to receive(:converge!).and_raise(instance_exec(&err))
+      allow(Rails.logger).to receive(:warn)
+      expect { described_class.perform_now(app.id) }.not_to raise_error
+      expect(Apps::HealthCheckFallback).to have_received(:call)
+      expect(Rails.logger).to have_received(:warn).with(/HealthCheckDeathFallbackJob.*#{app.name}/)
+    end
+  end
+
   it "does nothing for a deleted app" do
     expect { described_class.perform_now(-1) }.not_to raise_error
   end

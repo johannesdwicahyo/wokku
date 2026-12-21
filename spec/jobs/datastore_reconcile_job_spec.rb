@@ -130,6 +130,25 @@ RSpec.describe DatastoreReconcileJob, type: :job do
     expect(db.reload.status).to eq("running")
   end
 
+  # Sentry 88: a service deleted mid-sweep left the ensure op's insert with
+  # a dangling FK. It's gone, so there is nothing to supervise or report.
+  it "skips quietly when the service was deleted mid-sweep" do
+    db = managed(service_type: "postgres", tier_name: "basic", name: "gone-db")
+    allow(Services::Ops).to receive(:issue_and_wait!) do
+      DatabaseService.where(id: db.id).delete_all
+      raise ActiveRecord::InvalidForeignKey, "service_ops_database_service_id_fkey"
+    end
+    expect(Sentry).not_to receive(:capture_exception) if defined?(Sentry)
+    expect { described_class.perform_now }.not_to raise_error
+  end
+
+  it "still reports an FK error for a service that still exists" do
+    managed(service_type: "postgres", tier_name: "basic", name: "fk-db")
+    allow(Services::Ops).to receive(:issue_and_wait!).and_raise(ActiveRecord::InvalidForeignKey, "other_fkey")
+    expect(Sentry).to receive(:capture_exception).with(ActiveRecord::InvalidForeignKey, anything) if defined?(Sentry)
+    described_class.perform_now
+  end
+
   it "reconciles a stale non-running->running on success" do
     db = managed(service_type: "postgres", tier_name: "basic", name: "back-db", status: :error)
     allow(Services::Ops).to receive(:issue_and_wait!).and_return(instance_double("ServiceOp", succeeded?: true))
