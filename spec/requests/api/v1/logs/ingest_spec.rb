@@ -39,6 +39,7 @@ RSpec.describe "API::V1::Logs::Ingest", type: :request do
     end
 
     it "drops image-scan container output (wokkud reads it directly; ~2.6M lines a night otherwise)" do
+      create(:app_record, server: server, name: "trivy-scan-x")
       body = [
         { ts: "2026-05-25T12:00:00Z", container: "wokku-trivy-scan-7e0b753d-8e2f-4cc8-be81-f920b67a560b", message: "{\"Results\": []}" },
         { ts: "2026-05-25T12:00:01Z", container: "wokku-trivy-scan-x-web.1.ab12cd34", message: "an app named trivy-scan-x keeps its logs" },
@@ -49,6 +50,30 @@ RSpec.describe "API::V1::Logs::Ingest", type: :request do
       }.to change { Log.count }.by(2)
       expect(JSON.parse(response.body)["ingested"]).to eq(2)
       expect(Log.where("container LIKE 'wokku-trivy-scan-7e0b%'")).to be_empty
+    end
+
+    # Vector can ship an app's lines minutes after it was deleted (2026-12-21:
+    # 15-45 min late during a busy deploy window). Stored unattributed they
+    # outlived the app by the 30-day orphan window.
+    it "drops app-task lines whose app no longer exists on this server" do
+      body = [
+        { ts: "2026-05-25T12:00:00Z", container: "wokku-gone-app-web.1.xi5r7cqjod", message: "deleted app" },
+        { ts: "2026-05-25T12:00:01Z", container: "wokku-#{app_record.name}-web.1.ab12cd34", message: "live app" }
+      ].map(&:to_json).join("\n")
+      expect {
+        post "/api/v1/logs/ingest", params: body, headers: headers
+      }.to change { Log.count }.by(1)
+      expect(Log.where("container LIKE 'wokku-gone-app-%'")).to be_empty
+    end
+
+    it "keeps infra, datastore, one-off and cron lines that have no app" do
+      body = %w[wokku-registry wokku-buildkitd dokku.postgres.some-db dokku-shared-postgres
+                wokku-run-someapp-30aae4ba wokku-cron-785f0f55-ba67-4670-94a7-85bad04cb11a].map do |c|
+        { ts: "2026-05-25T12:00:00Z", container: c, message: "kept" }
+      end.map(&:to_json).join("\n")
+      expect {
+        post "/api/v1/logs/ingest", params: body, headers: headers
+      }.to change { Log.where(app_record_id: nil).count }.by(6)
     end
 
     it "maps wokkud Swarm task names to the app; datastores and infra stay unattributed" do

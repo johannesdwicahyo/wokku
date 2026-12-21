@@ -27,6 +27,10 @@ module Api
         # report to stdout and reads it from `docker run` itself. Vector would
         # also ship it here: ~2.6M orphan rows per nightly scan (2026-12-07).
         SKIP_CONTAINER = /\A\/?wokku-trivy-scan-\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
+        # An app's Swarm task (wokku-<app>-<proc>.<slot>.<task>). Unmatched means
+        # the app is gone: Vector shipped its last lines after the delete, and
+        # stored unattributed they'd outlive the app by the 30-day orphan window.
+        APP_TASK = /\A\/?wokku-(?!run-)[^.]+\.\d+\.[a-z0-9]+\z/
 
         def create
           lines = parse_body
@@ -47,6 +51,7 @@ module Api
             line_text = line_text[0, MAX_LINE_BYTES]
 
             app_id = app_cache.fetch(container) { app_cache[container] = lookup_app_id(container) }
+            next if app_id.nil? && container.match?(APP_TASK)
 
             {
               server_id: @server.id,
