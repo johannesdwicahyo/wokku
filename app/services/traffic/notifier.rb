@@ -42,6 +42,7 @@ module Traffic
     def context
       ctx = { "app_name" => @app.name, "app_id" => @app.id, "kind" => @alert.kind, "monitor_url" => url("monitor") }
       ctx.merge!(numbers)
+      ctx["still_open"] = still_open if @event == :closed
       if (release = deploy_release)
         ctx.merge!("deploy_version" => release.version, "deploy_url" => url("releases"))
       end
@@ -80,6 +81,10 @@ module Traffic
       return {} if rows.empty?
       p95 = RequestAggregate.percentile_ms(RequestAggregate.merge(rows.map(&:duration_buckets)), 0.95)
       { "errors_pct" => pct(rows.sum(&:error_5xx), rows.sum(&:total_classified)), "p95" => (p95 && ms(p95)) }
+    end
+
+    def still_open
+      AppTrafficAlert.open.where(app_record_id: @app.id).where.not(kind: @alert.kind).order(:kind).pluck(:kind).presence
     end
 
     def pct(n, total) = "#{(total.zero? ? 0 : n * 100.0 / total).round(1)}%"

@@ -6,6 +6,7 @@ class TrafficMailer < ApplicationMailer
     @ctx = ctx
     @body = Traffic::Message.body(event, ctx.except("monitor_url", "issues", "deploy_version"))
     @event = event
-    mail(to: recipients, subject: t("traffic_mailer.subject.#{event}", app: @app.name))
+    key = event == "app_traffic_recovered" ? "#{event}_#{alert.kind}" : event
+    mail(to: recipients, subject: t("traffic_mailer.subject.#{key}", app: @app.name))
   end
 end

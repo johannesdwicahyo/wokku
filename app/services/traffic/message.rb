@@ -13,7 +13,7 @@ module Traffic
         when "app_slow"
           "#{app} got slower: p95 #{ctx['p95']}#{ctx['baseline'] ? ", usually #{ctx['baseline']}" : ''}."
         else
-          "#{app} is back to normal (errors #{ctx['errors_pct']}, p95 #{ctx['p95']})."
+          recovered(ctx)
         end
       base += " Since deploy v#{ctx['deploy_version']}." if ctx["deploy_version"]
       base += " Deploy: #{ctx['deploy_url']}" if ctx["deploy_version"] && ctx["deploy_url"]
@@ -21,6 +21,21 @@ module Traffic
       base += " Recent errors: #{issues.map { |i| [ i['title'], i['url'] ].compact.join(' ') }.join('; ')}." if issues.any?
       base += " Monitor: #{ctx['monitor_url']}" if ctx["monitor_url"]
       base
+    end
+
+    STILL_OPEN = { "errors_high" => "high error rate", "slow" => "slow responses" }.freeze
+
+    # Names the alert that recovered; never says "normal" while another one is open.
+    def self.recovered(ctx)
+      app = ctx["app_name"]
+      text =
+        case ctx["kind"]
+        when "errors_high" then "Errors on #{app} are back down#{": 5xx #{ctx['errors_pct']} of requests" if ctx['errors_pct']}."
+        when "slow" then "#{app} is fast again#{": p95 #{ctx['p95']}" if ctx['p95']}."
+        else "#{app} traffic alert recovered."
+        end
+      still = Array(ctx["still_open"]).map { |k| STILL_OPEN.fetch(k, k) }
+      still.any? ? "#{text} Still open: #{still.join(', ')}." : text
     end
   end
 end

@@ -3,7 +3,8 @@ en:
     subject:
       app_errors_high: "[Wokku] Errors are spiking on %{app}"
       app_slow: "[Wokku] %{app} got slower"
-      app_traffic_recovered: "[Wokku] %{app} is back to normal"
+      app_traffic_recovered_errors_high: "[Wokku] Errors on %{app} are back down"
+      app_traffic_recovered_slow: "[Wokku] %{app} is fast again"
     alert:
       since_deploy: "Since deploy v%{version}"
       releases: "Releases"

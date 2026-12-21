@@ -3,7 +3,8 @@ id:
     subject:
       app_errors_high: "[Wokku] Error melonjak di %{app}"
       app_slow: "[Wokku] %{app} jadi lebih lambat"
-      app_traffic_recovered: "[Wokku] %{app} sudah normal lagi"
+      app_traffic_recovered_errors_high: "[Wokku] Error di %{app} sudah turun lagi"
+      app_traffic_recovered_slow: "[Wokku] %{app} sudah cepat lagi"
     alert:
       since_deploy: "Sejak deploy v%{version}"
       releases: "Rilis"
