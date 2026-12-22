@@ -80,13 +80,24 @@ RSpec.describe "API::V1::Logs::Ingest", type: :request do
 
     it "keeps infra, datastore, one-off and cron lines that have no app" do
       create(:database_service, server: server, service_type: "postgres", name: "some-db", tier_name: "basic")
-      body = %w[wokku-registry wokku-buildkitd dokku.postgres.some-db dokku-shared-postgres
+      body = %w[wokku-buildkitd dokku.postgres.some-db dokku-shared-postgres
                 wokku-run-someapp-30aae4ba wokku-cron-785f0f55-ba67-4670-94a7-85bad04cb11a].map do |c|
         { ts: "2026-05-25T12:00:00Z", container: c, message: "kept" }
       end.map(&:to_json).join("\n")
       expect {
         post "/api/v1/logs/ingest", params: body, headers: headers
-      }.to change { Log.where(app_record_id: nil).count }.by(6)
+      }.to change { Log.where(app_record_id: nil).count }.by(5)
+    end
+
+    it "drops the host registry's access log, but not an app named registry" do
+      create(:app_record, server: server, name: "registry")
+      body = %w[wokku-registry wokku-registry-web.1.ab12cd34].map do |c|
+        { ts: "2026-05-25T12:00:00Z", container: c, message: "GET /v2/ 200" }
+      end.map(&:to_json).join("\n")
+      expect {
+        post "/api/v1/logs/ingest", params: body, headers: headers
+      }.to change { Log.count }.by(1)
+      expect(Log.where(container: "wokku-registry")).to be_empty
     end
 
     it "maps wokkud Swarm task names to the app; datastores and infra stay unattributed" do
@@ -94,7 +105,7 @@ RSpec.describe "API::V1::Logs::Ingest", type: :request do
       body = [
         { ts: "2026-05-25T12:00:00Z", container: "wokku-#{app_record.name}-web.1.xi5r7cqjod", message: "web" },
         { ts: "2026-05-25T12:00:01Z", container: "wokku-#{app_record.name}-worker.1.ab12cd34", message: "worker" },
-        { ts: "2026-05-25T12:00:02Z", container: "wokku-registry", message: "infra" },
+        { ts: "2026-05-25T12:00:02Z", container: "wokku-buildkitd", message: "infra" },
         { ts: "2026-05-25T12:00:03Z", container: "dokku.postgres.some-db", message: "db" }
       ].map(&:to_json).join("\n")
       post "/api/v1/logs/ingest", params: body, headers: headers
