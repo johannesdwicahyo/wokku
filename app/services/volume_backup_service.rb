@@ -68,6 +68,16 @@ class VolumeBackupService
     end
   end
 
+  # GNU tar exits 1 when a file grows while it's read (an app's own log); the
+  # archive is still complete. Only that warning counts: a refused `sudo -n`
+  # also exits 1, and must never pass for a good backup.
+  FILE_CHANGED = /: file changed as we read it\z/
+
+  def self.only_files_changed?(error)
+    lines = error.stderr.to_s.lines.map(&:strip).reject(&:empty?)
+    error.exit_code == 1 && lines.any? && lines.all? { |l| l.match?(FILE_CHANGED) }
+  end
+
   def initialize(app_record, mount_host_path)
     @app = app_record
     @mount = mount_host_path
@@ -94,8 +104,13 @@ class VolumeBackupService
     tar_tempfile = Tempfile.new([ "volume", ".tar.gz" ], binmode: true)
     begin
       ssh = Hosts::Ssh.new(@server)
-      ssh.run_raw_streaming(tar_command, include_stderr: false, timeout: TAR_TIMEOUT) do |data|
-        tar_tempfile.write(data)
+      begin
+        ssh.run_raw_streaming(tar_command, include_stderr: false, timeout: TAR_TIMEOUT) do |data|
+          tar_tempfile.write(data)
+        end
+      rescue Hosts::Ssh::CommandError => e
+        raise unless self.class.only_files_changed?(e)
+        Rails.logger.warn("[VolumeBackupService] #{@app.name}: kept backup despite live writes: #{e.stderr.strip}")
       end
       tar_tempfile.flush
 

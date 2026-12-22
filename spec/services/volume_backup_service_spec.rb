@@ -159,6 +159,52 @@ RSpec.describe VolumeBackupService do
         .to raise_error(VolumeBackupService::UnsafeMountPath)
     end
 
+    describe "tar exit 1 (GNU tar: some files differ)" do
+      def run_with_tar_exit_1(stderr)
+        with_env("BACKUP_ENCRYPTION_KEY" => key) do
+          app = create(:app_record)
+          dest = create(:backup_destination, server: app.server)
+          allow(app.server).to receive(:backup_destination).and_return(dest)
+          s3 = dest.s3_client
+          allow(dest).to receive(:s3_client).and_return(s3)
+          allow(s3).to receive(:put_object)
+          allow_any_instance_of(Hosts::Ssh).to receive(:run_raw_streaming) do |*, &blk|
+            blk.call("FAKE-TAR-GZ-BYTES")
+            raise Hosts::Ssh::CommandError.new("Host command failed", exit_code: 1, stderr: stderr)
+          end
+          mount = "/var/lib/docker/volumes/wokku-#{app.name}-content/_data"
+          yield described_class.new(app, mount), s3
+        end
+      end
+
+      it "keeps the backup when the only complaint is a live file changing mid-read" do
+        stderr = "/usr/bin/tar: ./logs/production.log: file changed as we read it\n" \
+                 "/usr/bin/tar: ./logs/error.log: file changed as we read it\n"
+        run_with_tar_exit_1(stderr) do |service, s3|
+          expect(Rails.logger).to receive(:warn).with(/file changed as we read it/)
+          backup = service.perform!
+          expect(backup.status).to eq("completed")
+          expect(s3).to have_received(:put_object)
+        end
+      end
+
+      it "still fails when sudo refuses the helper (also exit 1)" do
+        run_with_tar_exit_1("sudo: a password is required\n") do |service, s3|
+          expect { service.perform! }.to raise_error(Hosts::Ssh::CommandError)
+          expect(Backup.kind_volume.last.status).to eq("failed")
+          expect(s3).not_to have_received(:put_object)
+        end
+      end
+
+      it "still fails when another error comes with the warning" do
+        stderr = "/usr/bin/tar: ./a.log: file changed as we read it\n/usr/bin/tar: ./b: Cannot open: Permission denied\n"
+        run_with_tar_exit_1(stderr) do |service, _s3|
+          expect { service.perform! }.to raise_error(Hosts::Ssh::CommandError)
+          expect(Backup.kind_volume.last.status).to eq("failed")
+        end
+      end
+    end
+
     it "marks the backup failed and re-raises when the tar stream errors" do
       with_env("BACKUP_ENCRYPTION_KEY" => key) do
         app = create(:app_record)
