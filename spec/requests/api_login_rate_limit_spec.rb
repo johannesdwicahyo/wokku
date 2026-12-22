@@ -4,6 +4,9 @@ RSpec.describe "API login rate limit", type: :request do
   let!(:user) { User.create!(email: "ratelimit@example.com", password: "password123456") }
 
   before do
+    # Throttles count in fixed clock windows: six logins straddling a minute
+    # boundary restart the count and the last one gets 401, not 429.
+    freeze_time
     Rack::Attack.enabled = true
     Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
     Rack::Attack.reset!

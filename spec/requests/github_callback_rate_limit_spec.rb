@@ -5,6 +5,8 @@ require "rails_helper"
 RSpec.describe "GitHub callback rate limit", type: :request do
   include Devise::Test::IntegrationHelpers
 
+  before { freeze_time } # a burst straddling a window boundary splits the throttle count
+
   around do |example|
     Rack::Attack.enabled = true
     Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
