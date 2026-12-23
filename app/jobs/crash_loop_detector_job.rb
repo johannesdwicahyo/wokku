@@ -37,6 +37,8 @@ class CrashLoopDetectorJob < ApplicationJob
 
     healthy = []
     server.app_records.find_each do |app|
+      next if internal_check_app?(app)
+
       c5 = crashes_5m[app.name]
       c15 = crashes_15m[app.name]
       if c5 >= TIER1_COUNT
@@ -125,6 +127,12 @@ class CrashLoopDetectorJob < ApplicationJob
                              level: :error, extra: { app_id: app.id, server: app.server.name })
     end
     Rails.cache.write(stopped_key(app), true, expires_in: 1.hour)
+  end
+
+  # Throwaway check apps deploy broken templates on purpose; their results
+  # live on the check's own report, not in crash alerts.
+  def internal_check_app?(app)
+    [ StarterCheckJob::APP_PREFIX, *Wokku.config.crash_loop_ignored_prefixes ].any? { |p| app.name.start_with?(p) }
   end
 
   def alerted_key(app) = "crashloop:alerted:#{app.id}"

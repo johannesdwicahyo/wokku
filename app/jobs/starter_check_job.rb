@@ -21,7 +21,8 @@ class StarterCheckJob < ApplicationJob
     TemplateRegistry.new.all.select { |t| t[:repo].to_s.match?(STARTER_REPO) }.map { |t| t[:slug] }.sort
   end
 
-  def self.app_name(slug) = "zz-starter-#{slug}"
+  APP_PREFIX = "zz-starter-".freeze
+  def self.app_name(slug) = "#{APP_PREFIX}#{slug}"
 
   # remaining: slugs still to check (head = current); results: slug => "ok" or a reason.
   def perform(remaining = self.class.starter_slugs, results = {}, app_id = nil, since = nil, probes = 0)

@@ -24,6 +24,34 @@ RSpec.describe CrashLoopDetectorJob do
     expect(app.reload.status).to eq("crashed")
   end
 
+  describe "internal check apps" do
+    def crash_three_times(name)
+      docker_output(3.times.map { |i| { app: name, crashed: true, age_seconds: 60 * (i + 1) } })
+    end
+
+    it "never alerts on or marks the engine's own starter-check apps" do
+      starter = create(:app_record, server: server, name: "zz-starter-rails", status: :running)
+      crash_three_times(starter.name)
+      expect_any_instance_of(described_class).not_to receive(:fire_resource_alert)
+      described_class.perform_now(server.id)
+      expect(Sentry).not_to have_received(:capture_message)
+      expect(starter.reload.status).to eq("running")
+    end
+
+    it "skips apps under a configured prefix, and only those" do
+      allow(Wokku.config).to receive(:crash_loop_ignored_prefixes).and_return(%w[th-])
+      check = create(:app_record, server: server, name: "th-maybe-zvii", status: :running)
+      crash_three_times(check.name)
+      described_class.perform_now(server.id)
+      expect(Sentry).not_to have_received(:capture_message)
+      expect(check.reload.status).to eq("running")
+
+      crash_three_times("loopy")
+      described_class.perform_now(server.id)
+      expect(Sentry).to have_received(:capture_message).with(/crash-loop: loopy/, anything)
+    end
+  end
+
   it "says the app stopped answering its health check when its latest crash was unhealthy" do
     app.crash_events.create!(container_id: "loopy.web.1.u", exit_code: 137, unhealthy: true, exited_at: Time.current)
     docker_output(3.times.map { |i| { app: "loopy", crashed: true, age_seconds: 60 * (i + 1) } })
