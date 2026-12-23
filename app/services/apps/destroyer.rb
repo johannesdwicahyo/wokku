@@ -10,8 +10,12 @@ module Apps
   class Destroyer
     Result = Struct.new(:destroyed_db_names, :warnings, keyword_init: true)
 
-    def self.call(app, progress: nil)
-      new(app, progress: progress).call
+    # stack.remove failed under strict_teardown: nothing was touched, the app
+    # row stays, the caller retries (AppDestroyJob re-enqueues itself).
+    class TeardownFailed < StandardError; end
+
+    def self.call(app, progress: nil, strict_teardown: false)
+      new(app, progress: progress, strict_teardown: strict_teardown).call
     end
 
     # Cheap synchronous pre-check for callers that enqueue AppDestroyJob,
@@ -22,9 +26,13 @@ module Apps
 
     # progress: optional Apps::DeletionProgress (or anything with #step),
     # told as each step starts/finishes so the dashboard can show it live.
-    def initialize(app, progress: nil)
+    # strict_teardown: raise TeardownFailed instead of deleting the row when
+    # stack.remove fails. Off by default (HardDeleteAccountJob must finish);
+    # AppDestroyJob turns it on for every attempt but the last.
+    def initialize(app, progress: nil, strict_teardown: false)
       @app = app
       @progress = progress
+      @strict_teardown = strict_teardown
       @warnings = []
     end
 
@@ -58,7 +66,7 @@ module Apps
       # Busy propagates (row kept, caller retries); other failures are
       # best-effort like every step but the row.
       if @app.wokkud_lifecycle?
-        best_effort("tear down Swarm stack for #{@app.name}", step: "Stopping and removing containers") { ::Lifecycle::Ops.remove!(@app, wait: true) }
+        tear_down_stack!
         # Every build image: an empty keep-list prunes all tags from the
         # host registry and untags the host's local copies (wokkud), which
         # otherwise stayed on disk forever (GBs per deleted app). Waits so
@@ -113,6 +121,34 @@ module Apps
     end
 
     private
+
+    TEARDOWN_STEP = "Stopping and removing containers"
+
+    # A failed stack.remove used to be best-effort: the row went, the Swarm
+    # services kept running with nothing left to name them (nawala-check,
+    # 2026-12). Strict: raise before any mutation so the delete retries.
+    # Otherwise (last attempt): delete anyway, but say so loudly.
+    def tear_down_stack!
+      @progress&.step(TEARDOWN_STEP, :running)
+      ::Lifecycle::Ops.remove!(@app, wait: true)
+      @progress&.step(TEARDOWN_STEP, :done)
+    rescue ::Lifecycle::Ops::Busy
+      @progress&.step(TEARDOWN_STEP, :waiting)
+      raise
+    rescue => e
+      if @strict_teardown
+        @progress&.step(TEARDOWN_STEP, :waiting)
+        raise TeardownFailed, "#{@app.name}: #{e.class}: #{e.message}"
+      end
+      @progress&.step(TEARDOWN_STEP, :warning)
+      message = "Apps::Destroyer: failed to tear down Swarm stack for #{@app.name}: #{e.message}"
+      Rails.logger.warn(message)
+      @warnings << message
+      if defined?(Sentry)
+        Sentry.capture_message("App #{@app.name} deleted, but its services may still be running on #{@app.server&.name}",
+                               level: :error, extra: { app: @app.name, error: "#{e.class}: #{e.message}" })
+      end
+    end
 
     def ensure_idle!
       in_flight = @app.deploys.where(status: [ :pending, :building ]).where(created_at: IN_FLIGHT_WINDOW.ago..).exists?

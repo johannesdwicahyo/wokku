@@ -81,6 +81,33 @@ RSpec.describe Apps::Destroyer do
       expect(AppRecord.where(id: app_record.id)).to exist
     end
 
+    it "with strict_teardown, keeps the app and raises when stack.remove fails, before touching anything else" do
+      app_record.update!(wokkud_lifecycle: true)
+      allow(Lifecycle::Ops).to receive(:remove!).and_raise(Lifecycle::Ops::Timeout, "slow")
+      allow(Lifecycle::Ops).to receive(:issue!)
+
+      expect { described_class.call(app_record, strict_teardown: true) }
+        .to raise_error(Apps::Destroyer::TeardownFailed, /#{app_record.name}.*slow/)
+      expect(AppRecord.where(id: app_record.id)).to exist
+      expect(Lifecycle::Ops).not_to have_received(:issue!)
+      expect(Wokku.config.dns_provider).not_to have_received(:delete_app_record)
+    end
+
+    it "without strict_teardown, still destroys the app when stack.remove fails, and alerts Sentry about possibly orphaned services" do
+      app_record.update!(wokkud_lifecycle: true)
+      allow(Lifecycle::Ops).to receive(:remove!).and_raise(Lifecycle::Ops::Failed, "swarm said no")
+      allow(Lifecycle::Ops).to receive(:issue!)
+      allow(Sentry).to receive(:capture_message)
+
+      result = described_class.call(app_record)
+
+      expect(AppRecord.where(id: app_record.id)).not_to exist
+      expect(result.warnings.join).to include("tear down Swarm stack")
+      expect(Sentry).to have_received(:capture_message).with(
+        /#{app_record.name}.*services may still be running/i, hash_including(level: :error)
+      )
+    end
+
     it "still destroys the app when Cloudflare DNS cleanup raises, and collects a warning" do
       allow(Wokku.config.dns_provider).to receive(:delete_app_record).and_raise(Wokku::Providers::DnsError, "boom")
 

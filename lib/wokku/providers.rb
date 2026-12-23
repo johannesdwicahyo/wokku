@@ -39,7 +39,7 @@ module Wokku
     end
 
     attr_accessor :tls, :billing
-    attr_writer :plan_enforcer, :dns_provider, :backup_store, :canonical_domain, :owned_domains, :require_admin_2fa, :open_registration, :pricing, :resource_builder, :host_ssh_user, :control_plane_host, :openapi_path, :object_storage, :sidebar_extra_items, :addon_path_prefixes, :app_resource_sections, :object_storage_limits, :addons_index_sections, :apps_index_readouts, :apps_index_side_sections, :object_storage_pricing_note, :image_scans, :email_sign_in, :email_signup_guard, :turnstile_site_key, :turnstile_secret_key, :docs_api_group_intros, :docs_api_hidden_operations, :docs_extra_root, :admin_ui, :cable_identity, :server_terminal_allowed, :log_retention_days, :error_limits
+    attr_writer :plan_enforcer, :dns_provider, :backup_store, :canonical_domain, :owned_domains, :require_admin_2fa, :open_registration, :pricing, :resource_builder, :host_ssh_user, :control_plane_host, :openapi_path, :object_storage, :sidebar_extra_items, :addon_path_prefixes, :app_resource_sections, :object_storage_limits, :addons_index_sections, :apps_index_readouts, :apps_index_side_sections, :object_storage_pricing_note, :image_scans, :email_sign_in, :email_signup_guard, :turnstile_site_key, :turnstile_secret_key, :docs_api_group_intros, :docs_api_hidden_operations, :docs_extra_root, :admin_ui, :cable_identity, :server_terminal_allowed, :log_retention_days, :error_limits, :crash_loop_ignored_prefixes
 
     # The OpenAPI file GET /api/v1/openapi.yaml serves. Engine default: its
     # own derived contract; the cloud points it at the cloud superset.
@@ -225,6 +225,13 @@ module Wokku
     # SSH login for platform access to app hosts. Self-host default is root
     # (no helpers installed); the cloud sets a docker-group user that
     # reaches the few root-only ops through sudo'd /usr/local/sbin helpers.
+    # App-name prefixes of a host's own short-lived check apps (the cloud's
+    # template health check) that the crash-loop detector must not alert on;
+    # the engine's starter-check apps are always skipped.
+    def crash_loop_ignored_prefixes
+      Array(@crash_loop_ignored_prefixes)
+    end
+
     def host_ssh_user
       @host_ssh_user.presence || "root"
     end
