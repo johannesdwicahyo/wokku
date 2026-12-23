@@ -116,9 +116,10 @@ func (m *Monitor) WatchDeaths(ctx context.Context, onDeath func(control.Event)) 
 // without a Docker daemon (msg is a plain events.Message, a stands in for
 // the client). stack.run job containers are tagged wokku.run=true alongside
 // wokku.app — their death is an op result, not a crash, and must not fire a
-// false "app crashed" alert.
+// false "app crashed" alert. Scheduled-task containers (wokku.cron, also
+// labelled wokku.app so their output reaches the app's logs) likewise.
 func handleDieEvent(ctx context.Context, a api, msg events.Message, onDeath func(control.Event)) {
-	if msg.Actor.Attributes["wokku.run"] == "true" {
+	if msg.Actor.Attributes["wokku.run"] == "true" || msg.Actor.Attributes["wokku.cron"] != "" {
 		return
 	}
 	exitCode, _ := strconv.Atoi(msg.Actor.Attributes["exitCode"])
