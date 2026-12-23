@@ -10,15 +10,25 @@ class AppDestroyJob < ApplicationJob
     Apps::DeletionProgress.load(job.arguments.first)&.finish!(:failed)
   end
 
-  def perform(app_id)
+  # A failed stack teardown retries this many times in all; the last attempt
+  # deletes anyway (Sentry names the possibly orphaned services), so a dead
+  # host can never make an app undeletable.
+  TEARDOWN_ATTEMPTS = 3
+  TEARDOWN_RETRY_WAIT = 1.minute
+
+  def perform(app_id, attempt = 1)
     app = AppRecord.find_by(id: app_id)
     return unless app # already gone (double click, retry)
 
     progress = Apps::DeletionProgress.load(app_id) || Apps::DeletionProgress.start!(app)
-    ::Apps::Destroyer.call(app, progress: progress).warnings.each { |w| Rails.logger.warn(w) }
+    ::Apps::Destroyer.call(app, progress: progress, strict_teardown: attempt < TEARDOWN_ATTEMPTS)
+                     .warnings.each { |w| Rails.logger.warn(w) }
     progress.finish!(:done)
   rescue ::Lifecycle::Ops::Busy
     raise # retry_on
+  rescue ::Apps::Destroyer::TeardownFailed => e
+    Rails.logger.warn("AppDestroyJob: attempt #{attempt}/#{TEARDOWN_ATTEMPTS}: #{e.message}")
+    self.class.set(wait: TEARDOWN_RETRY_WAIT).perform_later(app_id, attempt + 1)
   rescue StandardError
     progress&.finish!(:failed)
     raise

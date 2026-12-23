@@ -11,6 +11,13 @@ RSpec.describe LeftoverVolumeAuditJob do
     allow(Apps::Volumes).to receive(:remove!)
     allow(Sentry).to receive(:capture_message)
     allow(Rails.logger).to receive(:warn)
+    host_services({})
+  end
+
+  def host_services(map)
+    allow(Hosts::Ssh).to receive(:new) do |s|
+      instance_double(Hosts::Ssh, run_raw: map.fetch(s.id, []).map { |svc, app| "#{svc} #{app}" }.join("\n"))
+    end
   end
 
   def host_volumes(map)
@@ -51,5 +58,25 @@ RSpec.describe LeftoverVolumeAuditJob do
     described_class.perform_now
     expect(Sentry).to have_received(:capture_message).with(anything, hash_including(extra: { other.name => %w[wokku-old-data] }))
     expect(Rails.logger).to have_received(:warn).with(/couldn't list volumes on #{server.name}/)
+  end
+
+  it "reports wokku-managed services whose app no longer exists on that server" do
+    host_volumes({})
+    host_services(server.id => [ %w[wokku-blog-web blog], %w[wokku-gone-web gone], %w[wokku-shop-web shop] ],
+                  other.id => [ %w[wokku-shop-web shop] ])
+
+    described_class.perform_now
+
+    expect(Sentry).to have_received(:capture_message).once.with(
+      /orphaned services/i, hash_including(level: :warning, extra: { server.name => %w[wokku-gone-web wokku-shop-web] })
+    )
+  end
+
+  it "lists only wokku.managed services, by their app label" do
+    host_volumes({})
+    ssh = instance_double(Hosts::Ssh, run_raw: "")
+    allow(Hosts::Ssh).to receive(:new).and_return(ssh)
+    described_class.perform_now
+    expect(ssh).to have_received(:run_raw).with(a_string_including("label=wokku.managed=true", %({{index .Spec.Labels "wokku.app"}})), timeout: 30).at_least(:once)
   end
 end
