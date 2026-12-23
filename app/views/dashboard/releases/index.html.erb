@@ -154,14 +154,7 @@
                    release.deploy.commit_sha.present? %>
                 <%= button_to t("apps.timeline.roll_back"), rollback_dashboard_app_release_path(@app, release),
                       method: :post,
-                      form: {
-                        data: {
-                          controller: "confirm-delete",
-                          confirm_delete_name_value: @app.name,
-                          confirm_delete_impact_value: "This will redeploy #{@app.name} at v#{release.version} (#{release.deploy.commit_sha.first(7)}). The current version will be replaced. You can roll forward again from this page.",
-                          confirm_delete_resource_value: "app"
-                        }
-                      },
+                      form: { data: { turbo_confirm: t("dashboard.app_header.rollback_confirm", name: @app.name, version: release.version) } },
                       class: "text-xs text-warn hover:underline transition cursor-pointer bg-transparent border-0" %>
               <% end %>
             </td>
