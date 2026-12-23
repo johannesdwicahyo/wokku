@@ -26,6 +26,21 @@ RSpec.describe "Dashboard::Releases", type: :request do
     expect(response).to have_http_status(:success)
   end
 
+  it "confirms a roll back as a roll back, not with the delete dialog" do
+    sign_in user
+    old = app_record.releases.create!(description: "older")
+    app_record.deploys.create!(release: old, status: :succeeded, commit_sha: "6508063aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    newer = app_record.releases.create!(description: "current")
+    app_record.deploys.create!(release: newer, status: :succeeded, commit_sha: "663e104bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+
+    get "/dashboard/apps/#{app_record.id}/releases"
+
+    form = Nokogiri::HTML(response.body).at_css(%(form[action="/dashboard/apps/#{app_record.id}/releases/#{old.id}/rollback"]))
+    expect(form).to be_present
+    expect(form["data-turbo-confirm"]).to eq("Roll back #{app_record.name} to v#{old.version}?")
+    expect(form["data-controller"]).not_to eq("confirm-delete")
+  end
+
   it "triggers a deploy, creates release + deploy records, and redirects" do
     sign_in user
     expect {
