@@ -44,6 +44,11 @@ func (DockerRunner) Run(e Entry, env map[string]string) (int, string) {
 
 	containerName := "wokku-cron-" + e.ID
 	args := []string{"run", "--rm", "--name", containerName, "--label", "wokku.cron=" + e.ID}
+	if e.App != "" {
+		// The log collector follows wokku.app containers: this puts a task's
+		// output in its app's logs, as process "cron".
+		args = append(args, "--label", "wokku.app="+e.App, "--label", "wokku.process=cron")
+	}
 	for _, n := range e.Networks {
 		args = append(args, "--network", n)
 	}

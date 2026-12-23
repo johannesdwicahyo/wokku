@@ -77,3 +77,25 @@ func TestRunReapsContainerOnTimeout(t *testing.T) {
 		t.Fatal("reap was not called on timeout")
 	}
 }
+
+// The log collector only follows containers labelled wokku.app; without it a
+// scheduled task's output never reached the app's logs.
+func TestRunLabelsContainerWithAppAndCronProcess(t *testing.T) {
+	origRun, origReap := execRunDocker, execReapContainer
+	defer func() { execRunDocker, execReapContainer = origRun, origReap }()
+
+	var gotArgs []string
+	execRunDocker = func(ctx context.Context, env []string, args ...string) ([]byte, error) {
+		gotArgs = args
+		return nil, nil
+	}
+	execReapContainer = func(string) {}
+
+	DockerRunner{}.Run(Entry{ID: "t1", App: "shop", ImageRef: "img", Command: "true"}, nil)
+	joined := strings.Join(gotArgs, " ")
+	for _, want := range []string{"--label wokku.app=shop", "--label wokku.process=cron", "--label wokku.cron=t1"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("args missing %q: %v", want, gotArgs)
+		}
+	}
+}

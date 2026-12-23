@@ -110,6 +110,25 @@ func TestHandleDieEventIgnoresRunContainers(t *testing.T) {
 	}
 }
 
+// Scheduled-task containers carry wokku.cron (and wokku.app, for logs) — a
+// task exiting non-zero is the task's result, not an app crash.
+func TestHandleDieEventIgnoresCronContainers(t *testing.T) {
+	msg := events.Message{Actor: events.Actor{
+		ID: "croncid",
+		Attributes: map[string]string{
+			"name":       "wokku-cron-t1",
+			"wokku.app":  "myapp",
+			"wokku.cron": "t1",
+			"exitCode":   "1",
+		},
+	}}
+	called := false
+	handleDieEvent(context.Background(), &fakeAPI{}, msg, func(control.Event) { called = true })
+	if called {
+		t.Fatal("scheduled-task container death must not be recorded as a crash")
+	}
+}
+
 func TestHandleDieEventRecordsNormalDeaths(t *testing.T) {
 	msg := events.Message{Actor: events.Actor{
 		ID: "cid1",
