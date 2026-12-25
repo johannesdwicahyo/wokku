@@ -35,6 +35,13 @@ RSpec.describe ApplyStorageJob do
     expect(Sentry).to have_received(:capture_exception).with(err, extra: hash_including(app_id: app.id))
   end
 
+  it "skips a never-deployed app quietly: the folders apply on its first deploy" do
+    allow(Lifecycle::Ops).to receive(:converge!).and_raise(Lifecycle::Ops::NotDeployed, "no image for jobapp")
+    allow(Sentry).to receive(:capture_exception)
+    expect { described_class.perform_now(app.id) }.not_to raise_error
+    expect(Sentry).not_to have_received(:capture_exception)
+  end
+
   it "is a no-op for a deleted app" do
     described_class.perform_now(SecureRandom.uuid)
     expect(Lifecycle::Ops).not_to have_received(:converge!)
