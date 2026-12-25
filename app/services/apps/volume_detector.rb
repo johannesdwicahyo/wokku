@@ -72,6 +72,8 @@ module Apps
         Sentry.capture_exception(re, extra: { app: @app.name }) if defined?(Sentry)
       end
       Rails.logger.warn("[VolumeDetector] #{@app.name}: #{e.class}: #{e.message}")
+      # Registry throttling (lscr.io): nothing was planned yet; the next deploy checks again.
+      return [] if e.message.include?("toomanyrequests") && @plan.empty?
       # The recovery handle: the anonymous volumes still hold the data.
       sources = @plan.select { |h| h[:copy] }.to_h { |h| [ h[:path], h[:source] ] }
       Sentry.capture_exception(e, extra: { app: @app.name, image_ref: @image_ref, sources: sources }) if defined?(Sentry)

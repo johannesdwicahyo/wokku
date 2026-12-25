@@ -82,6 +82,16 @@ RSpec.describe Apps::VolumeDetector do
     expect(Sentry).to have_received(:capture_exception).with(err, extra: hash_including(:app))
   end
 
+  # Sentry 87: lscr.io throttles pulls during the daily template check.
+  it "skips quietly when the registry rate-limits the pull, and checks again next deploy" do
+    err = Hosts::Ssh::CommandError.new("Host command failed: docker pull\nerror pulling image configuration: toomanyrequests: retry-after: 108µs")
+    allow(Apps::Volumes).to receive(:image_config).and_raise(err)
+    allow(Sentry).to receive(:capture_exception)
+    expect(described_class.call(app, "r:1")).to eq([])
+    expect(app.reload.volumes_checked_image).to be_nil
+    expect(Sentry).not_to have_received(:capture_exception)
+  end
+
   it "skips the root volume" do
     allow(Apps::Volumes).to receive(:image_config).and_return(cfg.merge(volumes: [ "/" ]))
     expect(described_class.call(app, "r:1")).to eq([])
