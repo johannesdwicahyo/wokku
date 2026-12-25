@@ -13,6 +13,9 @@ class ApplyStorageJob < ApplicationJob
     idle = (app.stopped? || app.sleeping?) ? { formation: Lifecycle::Ops.stop_formation(app), allow_empty: true } : {}
     image = Lifecycle::Ops.current_image_ref(app) if detect
     Lifecycle::Ops.converge!(app, image_ref: image, **idle)
+  rescue Lifecycle::Ops::NotDeployed
+    # Folders set before the first deploy are saved; that deploy mounts them.
+    Rails.logger.info("ApplyStorageJob skipped #{app_id}: not deployed yet")
   rescue StandardError => e
     Rails.logger.warn("ApplyStorageJob failed for #{app_id}: #{e.class}: #{e.message}")
     Sentry.capture_exception(e, extra: { app_id: app_id, action: "apply_storage" }) if defined?(Sentry)
