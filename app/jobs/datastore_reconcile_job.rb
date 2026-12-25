@@ -30,6 +30,8 @@ class DatastoreReconcileJob < ApplicationJob
       # Transient (docker/host/network): DO NOT flip status on an unknown
       # observation — a blip must never mass-mark services crashed.
       Rails.logger.warn("DatastoreReconcileJob: #{db.name} ensure transient: #{e.class} #{e.message}")
+      # A host with a stale heartbeat times out every service: the host-down alert covers it.
+      next if e.is_a?(Services::Ops::Timeout) && db.server&.heartbeat_stale?
       Sentry.capture_exception(e, extra: { database_service: db.name }) if defined?(Sentry)
     end
   end

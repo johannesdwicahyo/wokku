@@ -122,6 +122,24 @@ RSpec.describe DatastoreReconcileJob, type: :job do
     expect(db.reload.status).to eq("error")
   end
 
+  # Sentry 5R: when the host's heartbeat is stale, wokkud can't claim the op,
+  # so every service times out — one alert per database per sweep.
+  it "times out quietly while the host's heartbeat is stale" do
+    server.update!(heartbeat_at: 5.minutes.ago)
+    managed(service_type: "postgres", tier_name: "basic", name: "down-host-db")
+    allow(Services::Ops).to receive(:issue_and_wait!).and_raise(Services::Ops::Timeout, "not finished after 120s")
+    expect(Sentry).not_to receive(:capture_exception)
+    described_class.perform_now
+  end
+
+  it "still reports a timeout while the host's heartbeat is fresh" do
+    server.update!(heartbeat_at: Time.current)
+    managed(service_type: "postgres", tier_name: "basic", name: "live-host-db")
+    allow(Services::Ops).to receive(:issue_and_wait!).and_raise(Services::Ops::Timeout, "not finished after 120s")
+    expect(Sentry).to receive(:capture_exception).with(Services::Ops::Timeout, anything)
+    described_class.perform_now
+  end
+
   it "does NOT flip status on a transient (non-data-missing) failure" do
     db = managed(service_type: "postgres", tier_name: "basic", name: "flaky-db", status: :running)
     failed = Services::Ops::Failed.new(instance_double("ServiceOp", error_code: "service_ensure_failed", kind: "service.ensure", error: "docker down"))
