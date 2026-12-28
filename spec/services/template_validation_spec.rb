@@ -51,4 +51,10 @@ RSpec.describe "Template validation" do
     env = registry.find("shlink")[:env]
     expect(env).to include("WEB_WORKER_NUM" => "4", "TASK_WORKER_NUM" => "2", "IS_HTTPS_ENABLED" => "true")
   end
+
+  # Both were killed for memory on the 256 MB free box the template health check
+  # deployed them to: Stirling's JVM (exit 137), LobeChat's Next server (heap OOM).
+  it "requires at least the 1 GB box for Stirling PDF and LobeChat" do
+    expect(%w[stirling-pdf lobechat].map { |slug| registry.find(slug)[:min_tier] }).to eq(%w[standard standard])
+  end
 end
