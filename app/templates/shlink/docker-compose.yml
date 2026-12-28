@@ -9,6 +9,11 @@
 services:
   shlink:
     image: shlinkio/shlink:5.1.8@sha256:68a722f7677008a50ccf3a9e570966bc37d7627fe6a870b86be28c5dcf9085ee
+    environment:
+      # Both default to the host's CPU count: one PHP process each, past the memory limit.
+      - WEB_WORKER_NUM=4
+      - TASK_WORKER_NUM=2
+      - IS_HTTPS_ENABLED=true
     ports:
       - "8080:8080"
     depends_on:
