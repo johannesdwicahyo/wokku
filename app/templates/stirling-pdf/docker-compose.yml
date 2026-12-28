@@ -5,6 +5,7 @@
 # tags: pdf, documents, tools, conversion
 # icon: productivity
 # port: 8080
+# min_tier: standard
 
 services:
   stirling-pdf:

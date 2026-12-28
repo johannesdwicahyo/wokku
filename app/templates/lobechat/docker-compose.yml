@@ -6,6 +6,7 @@
 # icon: ai
 # deploy_method: docker_image
 # port: 3210
+# min_tier: standard
 
 services:
   lobechat:
