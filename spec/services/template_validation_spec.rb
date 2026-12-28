@@ -57,4 +57,25 @@ RSpec.describe "Template validation" do
   it "requires at least the 1 GB box for Stirling PDF and LobeChat" do
     expect(%w[stirling-pdf lobechat].map { |slug| registry.find(slug)[:min_tier] }).to eq(%w[standard standard])
   end
+
+  # Miniflux uses lib/pq, which demands SSL unless told otherwise; the add-on
+  # Postgres has none ("pq: SSL is not enabled on the server", exit 1).
+  it "turns off SSL for Miniflux's database connection" do
+    expect(registry.find("miniflux")[:env]).to include("PGSSLMODE" => "disable")
+  end
+
+  # Vikunja 2 refuses to start without service.publicurl, and its database
+  # settings must come from the add-on, not a literal "postgres" host.
+  it "wires Vikunja's public URL, secret and database from the platform" do
+    vikunja = registry.find("vikunja")
+    expect(vikunja[:set_url]).to include("VIKUNJA_SERVICE_PUBLICURL")
+    expect(vikunja[:generate_secrets]).to include("VIKUNJA_SERVICE_SECRET")
+    expect(vikunja[:postgres_components]).to eq("VIKUNJA_DATABASE_")
+    expect(vikunja[:env].keys).not_to include("VIKUNJA_DATABASE_HOST", "VIKUNJA_SERVICE_JWTSECRET", "VIKUNJA_SERVICE_FRONTENDURL")
+  end
+
+  # Shlink's Docker docs list DEFAULT_DOMAIN as mandatory: short links use it.
+  it "sets Shlink's DEFAULT_DOMAIN to the app's host" do
+    expect(registry.find("shlink")[:set_host]).to include("DEFAULT_DOMAIN")
+  end
 end
