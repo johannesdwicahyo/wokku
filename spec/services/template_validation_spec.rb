@@ -44,4 +44,11 @@ RSpec.describe "Template validation" do
       expect(image).to match(/@sha256:[0-9a-f]{64}\z/), "#{template[:slug]} deploys #{image} without a sha256 digest"
     end
   end
+
+  # Shlink starts one PHP worker per host CPU (36 on jkt-01) for web and for tasks,
+  # which is killed at the 512 MB limit seconds after boot.
+  it "caps Shlink's worker counts instead of sizing them from the host's CPUs" do
+    env = registry.find("shlink")[:env]
+    expect(env).to include("WEB_WORKER_NUM" => "4", "TASK_WORKER_NUM" => "2", "IS_HTTPS_ENABLED" => "true")
+  end
 end
