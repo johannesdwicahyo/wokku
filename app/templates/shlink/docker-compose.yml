@@ -5,6 +5,7 @@
 # tags: url-shortener, links, php
 # icon: link
 # port: 8080
+# set_host: DEFAULT_DOMAIN
 
 services:
   shlink:
