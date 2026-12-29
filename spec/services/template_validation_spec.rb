@@ -64,6 +64,15 @@ RSpec.describe "Template validation" do
     expect(registry.find("miniflux")[:env]).to include("PGSSLMODE" => "disable")
   end
 
+  # Without RUN_MIGRATIONS Miniflux never builds its tables and exits
+  # ("schema is not up to date: current=v0 expected=v135"), and without
+  # CREATE_ADMIN a new install has no account to log in with.
+  it "runs Miniflux's migrations and creates its admin on first start" do
+    miniflux = registry.find("miniflux")
+    expect(miniflux[:env]).to include("RUN_MIGRATIONS" => "1", "CREATE_ADMIN" => "1", "ADMIN_USERNAME" => "admin")
+    expect(miniflux[:generate_secrets]).to include("ADMIN_PASSWORD")
+  end
+
   # Vikunja 2 refuses to start without service.publicurl, and its database
   # settings must come from the add-on, not a literal "postgres" host.
   it "wires Vikunja's public URL, secret and database from the platform" do
