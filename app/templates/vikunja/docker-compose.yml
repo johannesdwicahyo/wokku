@@ -8,18 +8,22 @@
 # postgres_components: VIKUNJA_DATABASE_
 # set_url: VIKUNJA_SERVICE_PUBLICURL
 # generate_secrets: VIKUNJA_SERVICE_SECRET
+# storage_mounts: /tmp
 
 services:
   vikunja:
     image: vikunja/vikunja:2.7.1@sha256:f7dc8428d10aef17f3075886d3c1c022f566ec456f88985f02c137f4fc534576
     environment:
       - VIKUNJA_DATABASE_TYPE=postgres
+      # The image runs as uid 1000 with no shell, and /tmp is the only folder
+      # it can write; Docker gives a new volume at /tmp that ownership.
+      - VIKUNJA_FILES_BASEPATH=/tmp/files
     ports:
       - "3456:3456"
     depends_on:
       - postgres
     volumes:
-      - vikunja-files:/app/vikunja/files
+      - vikunja-files:/tmp
 
   postgres:
     image: postgres:15
