@@ -9,6 +9,15 @@
 services:
   homeassistant:
     image: ghcr.io/home-assistant/home-assistant:stable@sha256:493a07e8f6530fc640223f4a0a5248f20a61ca2f718bb1d31efbf08a2c5ea28f
+    # First boot only: write Home Assistant's default config plus an http block that
+    # trusts the platform proxy (private Docker ranges), else every request gets 400.
+    command: >-
+      [ -f /config/configuration.yaml ] || {
+      printf 'default_config:\n\nfrontend:\n  themes: !include_dir_merge_named themes\n\nautomation: !include automations.yaml\nscript: !include scripts.yaml\nscene: !include scenes.yaml\n\nhttp:\n  use_x_forwarded_for: true\n  trusted_proxies:\n    - 10.0.0.0/8\n    - 172.16.0.0/12\n    - 192.168.0.0/16\n    - 127.0.0.1\n    - "::1"\n' > /config/configuration.yaml;
+      echo '[]' > /config/automations.yaml;
+      touch /config/scripts.yaml /config/scenes.yaml;
+      mkdir -p /config/themes; };
+      exec /init
     environment:
       - TZ=UTC
     ports:
