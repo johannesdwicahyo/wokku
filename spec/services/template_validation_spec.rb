@@ -78,4 +78,26 @@ RSpec.describe "Template validation" do
   it "sets Shlink's DEFAULT_DOMAIN to the app's host" do
     expect(registry.find("shlink")[:set_host]).to include("DEFAULT_DOMAIN")
   end
+
+  # Home Assistant answers 400 to any proxied request unless its configuration.yaml
+  # trusts the proxy (Caddy reaches it over a private Docker network). The start
+  # command seeds that file on first boot only, then hands over to the image's /init.
+  it "seeds Home Assistant's config to trust the platform proxy on first boot, and never overwrites it" do
+    command = registry.find("homeassistant")[:command]
+    expect(command).to end_with("exec /init")
+
+    Dir.mktmpdir do |dir|
+      script = command.gsub("/config/", "#{dir}/").sub(/exec \/init\z/, "true")
+      expect(system("/bin/sh", "-c", script)).to be(true)
+      config = YAML.safe_load(File.read(File.join(dir, "configuration.yaml")))
+      expect(config).to include("default_config")
+      expect(config["http"]).to include("use_x_forwarded_for" => true)
+      expect(config["http"]["trusted_proxies"]).to include("10.0.0.0/8", "172.16.0.0/12")
+      expect(File.read(File.join(dir, "automations.yaml")).strip).to eq("[]")
+
+      File.write(File.join(dir, "configuration.yaml"), "mine: true\n")
+      expect(system("/bin/sh", "-c", script)).to be(true)
+      expect(File.read(File.join(dir, "configuration.yaml"))).to eq("mine: true\n")
+    end
+  end
 end
