@@ -268,4 +268,39 @@ RSpec.describe TemplateParser do
       expect(t[:healthcheck]["start_period_sec"]).to eq(90)
     end
   end
+
+  # Compose volumes were never mounted (only the header was read), so 19
+  # templates lost their data on every redeploy (2026-12-29).
+  describe "storage_mounts" do
+    def parse_with(header, volumes)
+      described_class.parse(<<~YAML, slug: "x")
+        # port: 80
+        #{header}
+        services:
+          app:
+            image: example/app:1
+            volumes:
+        #{volumes.map { |v| "      - #{v}" }.join("\n")}
+          postgres:
+            image: postgres:16
+            volumes:
+              - pg-data:/var/lib/postgresql/data
+      YAML
+    end
+
+    it "mounts the main service's named volumes when there is no header" do
+      t = parse_with("", [ "app-data:/data", "app-conf:/etc/app:ro", "app-data:/data" ])
+      expect(t[:storage_mounts]).to eq([ "/data", "/etc/app" ])
+    end
+
+    it "skips bind mounts, the docker socket and anonymous volumes" do
+      t = parse_with("", [ "/var/run/docker.sock:/var/run/docker.sock", "./conf:/conf", "/cache", "{ type: bind, source: /srv, target: /srv }", "{ type: volume, source: app-files, target: /files }" ])
+      expect(t[:storage_mounts]).to eq([ "/files" ])
+    end
+
+    it "lets the header win over compose volumes" do
+      t = parse_with("# storage_mounts: /app/data", [ "app-data:/data" ])
+      expect(t[:storage_mounts]).to eq([ "/app/data" ])
+    end
+  end
 end

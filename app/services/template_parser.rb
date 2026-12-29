@@ -107,7 +107,9 @@ class TemplateParser
       # host directory under /var/lib/dokku/data/storage/<app>/<basename>.
       # Example: `# storage_mounts: /app/data` for Uptime Kuma so its
       # monitor history survives redeploys.
-      storage_mounts:      metadata["storage_mounts"].to_s.split(",").map(&:strip).reject(&:blank?),
+      # Without the header, the main service's named compose volumes (those
+      # were silently ignored before 2026-12-29, losing data on redeploy).
+      storage_mounts:      metadata.key?("storage_mounts") ? metadata["storage_mounts"].split(",").map(&:strip).reject(&:blank?) : compose_volume_paths(main_service),
       # Bundle v2 (backlog 4.7) — templates declare what they need from
       # the new addon model explicitly so the deployer routes through
       # Addons::SharedProvisioner (for shared) or the legacy DB-provision
@@ -155,6 +157,17 @@ class TemplateParser
       return [ name, config ]
     end
     services.first || [ nil, nil ]
+  end
+
+  # Targets of named volumes only: bind mounts (/host, ./dir, the docker
+  # socket) and anonymous volumes are not persistent data folders.
+  def self.compose_volume_paths(service)
+    Array(service&.dig("volumes")).filter_map do |v|
+      source, target = v.is_a?(Hash) ? v.values_at("source", "target") : v.to_s.split(":")
+      next unless target.to_s.start_with?("/") && source.present?
+      next if source.start_with?("/", ".", "~") || (v.is_a?(Hash) && v["type"].to_s != "volume")
+      target
+    end.uniq
   end
 
   def self.extract_addons(services, main_service_name)
@@ -241,5 +254,5 @@ class TemplateParser
     }
   end
 
-  private_class_method :find_main_service, :extract_addons, :extract_port, :parse_components_prefix, :parse_alias_env, :parse_shared_engines, :parse_dedicated_db_engine, :parse_builder, :healthcheck_from
+  private_class_method :find_main_service, :extract_addons, :compose_volume_paths, :extract_port, :parse_components_prefix, :parse_alias_env, :parse_shared_engines, :parse_dedicated_db_engine, :parse_builder, :healthcheck_from
 end
