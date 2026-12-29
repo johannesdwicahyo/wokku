@@ -83,6 +83,16 @@ RSpec.describe "Template validation" do
     expect(vikunja[:env].keys).not_to include("VIKUNJA_DATABASE_HOST", "VIKUNJA_SERVICE_JWTSECRET", "VIKUNJA_SERVICE_FRONTENDURL")
   end
 
+  # The image is the bare binary running as uid 1000 and /app/vikunja is
+  # root-owned ("mkdir /app/vikunja/files: permission denied"); the files were
+  # never a volume either. /tmp is the one folder the image gives uid 1000,
+  # and Docker copies that ownership into a new volume mounted there.
+  it "keeps Vikunja's files in a volume at /tmp, which uid 1000 can write" do
+    vikunja = registry.find("vikunja")
+    expect(vikunja[:storage_mounts]).to eq([ "/tmp" ])
+    expect(vikunja[:env]).to include("VIKUNJA_FILES_BASEPATH" => "/tmp/files")
+  end
+
   # Shlink's Docker docs list DEFAULT_DOMAIN as mandatory: short links use it.
   it "sets Shlink's DEFAULT_DOMAIN to the app's host" do
     expect(registry.find("shlink")[:set_host]).to include("DEFAULT_DOMAIN")
