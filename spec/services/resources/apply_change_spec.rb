@@ -235,6 +235,19 @@ RSpec.describe Resources::ApplyChange do
       expect(described_class.team_allocations(first_team)).to include(a_hash_including(service_id: unlinked_db.id))
       expect(described_class.team_allocations(other_team)).not_to include(a_hash_including(service_id: unlinked_db.id))
     end
+
+    it "does not count a service that was never built (creating, error, stuck or failed upgrade); a stopped one still counts" do
+      member = create(:user, :with_personal_team)
+      team = member.teams.first
+      unbuilt = %i[creating error upgrading_provisioning upgrading_failed].map do |status|
+        create(:database_service, server: server, creator: member, cpu: 0.25, memory_mb: 512, disk_gb: 5, status: status)
+      end
+      stopped = create(:database_service, server: server, creator: member, cpu: 0.25, memory_mb: 512, disk_gb: 5, status: :stopped)
+
+      ids = described_class.team_allocations(team).filter_map { |a| a[:service_id] }
+      expect(ids).not_to include(*unbuilt.map(&:id))
+      expect(ids).to include(stopped.id)
+    end
   end
   describe "final review fixes" do
     it "C1: refuses everything when the resource builder is off" do
