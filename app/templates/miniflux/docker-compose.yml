@@ -5,6 +5,7 @@
 # tags: rss, reader, go
 # icon: rss
 # port: 8080
+# generate_secrets: ADMIN_PASSWORD
 
 services:
   miniflux:
@@ -12,6 +13,11 @@ services:
     environment:
       # lib/pq requires SSL by default; the add-on Postgres has none.
       - PGSSLMODE=disable
+      # Build the tables and the login on first start; the password is a
+      # generated config var (ADMIN_PASSWORD).
+      - RUN_MIGRATIONS=1
+      - CREATE_ADMIN=1
+      - ADMIN_USERNAME=admin
     ports:
       - "8080:8080"
     depends_on:
