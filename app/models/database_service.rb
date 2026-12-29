@@ -39,6 +39,9 @@ class DatabaseService < ApplicationRecord
     upgrading_provisioning: 4, upgrading_migrating: 5, upgrading_cutover: 6,
     upgrading_failed: 7, pending_destroy: 8
   }
+  # Never built (still creating, errored, or an upgrade stuck/failed before the
+  # service existed): counts toward neither quota nor billing.
+  UNBUILT_STATUSES = %w[creating error upgrading_provisioning upgrading_failed].freeze
 
   # Live-update the addon card via Turbo Stream when status flips, so
   # the optimistic UI on /dashboard/addons and the per-app Resources

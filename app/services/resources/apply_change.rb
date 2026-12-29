@@ -62,7 +62,7 @@ module Resources
       # a service linked into two teams' apps must only count for its
       # #billing_team (the earliest link), or it's double-counted across
       # both teams (cloud P2 fix round 1).
-      linked_services = DatabaseService.where(shared: false).where.not(cpu: nil)
+      linked_services = DatabaseService.where(shared: false).where.not(cpu: nil).where.not(status: DatabaseService::UNBUILT_STATUSES)
         .joins(:app_records).where(app_records: { team_id: team.id }).distinct
         .select { |db| db.billing_team == team }
       # Not every shaped dedicated service is linked to an app yet — a
@@ -74,7 +74,7 @@ module Resources
       # several teams must only count it toward ONE of them, else it's
       # double-counted across every team they belong to (review fix
       # round 2).
-      unlinked_services = DatabaseService.where(shared: false).where.not(cpu: nil)
+      unlinked_services = DatabaseService.where(shared: false).where.not(cpu: nil).where.not(status: DatabaseService::UNBUILT_STATUSES)
         .where.missing(:app_databases).where(creator_id: team.users.select(:id))
         .select { |db| db.billing_team == team }
       services = (linked_services.to_a + unlinked_services).uniq(&:id)
