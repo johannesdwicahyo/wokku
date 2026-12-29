@@ -5,18 +5,16 @@
 # tags: recipes, cooking, meal-planning, food
 # icon: productivity
 # port: 8080
+# postgres_components: POSTGRES_
+# alias_env: POSTGRES_DB=POSTGRES_DATABASE
+# generate_secrets: SECRET_KEY
 
 services:
   tandoor:
     image: vabene1111/recipes:2.7.2@sha256:1b6d43c3c0f5d2888aa564d9daf29883212b79ad496f59f3c684c099eb1a57b9
     environment:
-      - SECRET_KEY=changeme-secret-key
+      # POSTGRES_HOST/PORT/USER/PASSWORD/DB come from the database add-on.
       - DB_ENGINE=django.db.backends.postgresql
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - POSTGRES_USER=tandoor
-      - POSTGRES_PASSWORD=tandoor
-      - POSTGRES_DB=tandoor
     ports:
       - "8080:8080"
     depends_on:

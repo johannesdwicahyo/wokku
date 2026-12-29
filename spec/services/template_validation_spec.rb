@@ -98,6 +98,29 @@ RSpec.describe "Template validation" do
     expect(registry.find("shlink")[:set_host]).to include("DEFAULT_DOMAIN")
   end
 
+  # HedgeDoc before 1.12.3 crashes at boot ("reading 'dbURL'") whenever
+  # DATABASE_URL is set, because the image's config.json is empty. The
+  # compose host "postgres" doesn't exist here; the add-on is DATABASE_URL.
+  it "runs a HedgeDoc that boots with DATABASE_URL, and points it at the add-on" do
+    hedgedoc = registry.find("hedgedoc")
+    expect(hedgedoc[:docker_image]).to start_with("quay.io/hedgedoc/hedgedoc:1.12.3@")
+    expect(hedgedoc[:alias_env]).to eq("CMD_DB_URL" => "DATABASE_URL")
+    expect(hedgedoc[:set_host]).to include("CMD_DOMAIN")
+    expect(hedgedoc[:generate_secrets]).to include("CMD_SESSION_SECRET")
+    expect(hedgedoc[:env]).to include("CMD_PROTOCOL_USESSL" => "true", "CMD_URL_ADDPORT" => "false")
+    expect(hedgedoc[:env].keys).not_to include("CMD_DB_URL", "CMD_DOMAIN", "CMD_SESSION_SECRET")
+  end
+
+  # Tandoor's boot script waits on POSTGRES_HOST; the compose host "postgres"
+  # doesn't exist here, so it gave up after 100 s and crash-looped.
+  it "wires Tandoor's database and secret from the platform" do
+    tandoor = registry.find("tandoor-recipes")
+    expect(tandoor[:postgres_components]).to eq("POSTGRES_")
+    expect(tandoor[:alias_env]).to eq("POSTGRES_DB" => "POSTGRES_DATABASE")
+    expect(tandoor[:generate_secrets]).to include("SECRET_KEY")
+    expect(tandoor[:env].keys).not_to include("POSTGRES_HOST", "POSTGRES_PASSWORD", "SECRET_KEY")
+  end
+
   # Home Assistant answers 400 to any proxied request unless its configuration.yaml
   # trusts the proxy (Caddy reaches it over a private Docker network). The start
   # command seeds that file on first boot only, then hands over to the image's /init.
