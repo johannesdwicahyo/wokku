@@ -121,6 +121,13 @@ RSpec.describe "Template validation" do
     expect(tandoor[:env].keys).not_to include("POSTGRES_HOST", "POSTGRES_PASSWORD", "SECRET_KEY")
   end
 
+  # Tandoor 2.x's nginx listens on TANDOOR_PORT, 80 when unset; the router
+  # sends traffic to the template's port (8080), so it answered 502.
+  it "makes Tandoor listen on the port the template routes to" do
+    tandoor = registry.find("tandoor-recipes")
+    expect(tandoor[:env]).to include("TANDOOR_PORT" => tandoor[:container_port].to_s)
+  end
+
   # Home Assistant answers 400 to any proxied request unless its configuration.yaml
   # trusts the proxy (Caddy reaches it over a private Docker network). The start
   # command seeds that file on first boot only, then hands over to the image's /init.
