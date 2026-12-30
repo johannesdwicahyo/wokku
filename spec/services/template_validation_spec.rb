@@ -128,6 +128,15 @@ RSpec.describe "Template validation" do
     expect(tandoor[:env]).to include("TANDOOR_PORT" => tandoor[:container_port].to_s)
   end
 
+  # Tandoor 2.x allows no hosts unless ALLOWED_HOSTS is set (every request
+  # answered 400), and Django rejects HTTPS form posts from an origin it
+  # doesn't trust, so sign-in needs CSRF_TRUSTED_ORIGINS.
+  it "lets Tandoor serve, and accept sign-ins on, the app's own address" do
+    tandoor = registry.find("tandoor-recipes")
+    expect(tandoor[:set_host]).to include("ALLOWED_HOSTS")
+    expect(tandoor[:set_url]).to include("CSRF_TRUSTED_ORIGINS")
+  end
+
   # Home Assistant answers 400 to any proxied request unless its configuration.yaml
   # trusts the proxy (Caddy reaches it over a private Docker network). The start
   # command seeds that file on first boot only, then hands over to the image's /init.

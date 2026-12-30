@@ -8,6 +8,8 @@
 # postgres_components: POSTGRES_
 # alias_env: POSTGRES_DB=POSTGRES_DATABASE
 # generate_secrets: SECRET_KEY
+# set_host: ALLOWED_HOSTS
+# set_url: CSRF_TRUSTED_ORIGINS
 
 services:
   tandoor:
