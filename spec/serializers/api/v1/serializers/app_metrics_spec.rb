@@ -16,19 +16,21 @@ RSpec.describe Api::V1::Serializers::AppMetrics do
     end
 
     it "includes up to the last 60 Metric rows newest-last" do
+      # One clock reading: creating 70 rows can take over a second on a busy machine.
+      now = Time.current
       70.times do |i|
         Metric.create!(
           app_record: app,
           cpu_percent: 10 + i,
           memory_usage: 100_000_000 + i,
           memory_limit: 1_073_741_824,
-          recorded_at: i.minutes.ago
+          recorded_at: now - i.minutes
         )
       end
 
       result = described_class.new(app).call
       expect(result[:minute].size).to eq(60)
-      expect(result[:minute].last[:ts]).to be_within(1.second).of(Time.current)
+      expect(result[:minute].last[:ts]).to be_within(1.second).of(now)
       # First row in array is the oldest of the 60
       expect(result[:minute].first[:cpu_pct]).to eq(10 + 59)
       expect(result[:minute].last).to include(:cpu_pct, :memory_mb, :memory_limit_mb)
