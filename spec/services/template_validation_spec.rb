@@ -137,6 +137,51 @@ RSpec.describe "Template validation" do
     expect(tandoor[:set_url]).to include("CSRF_TRUSTED_ORIGINS")
   end
 
+  # Semaphore's wrapper waits on SEMAPHORE_DB_HOST; the compose host "postgres"
+  # doesn't exist here, so it looped on "nc: bad address 'postgres'".
+  it "wires Semaphore's database and secrets from the platform" do
+    semaphore = registry.find("semaphore")
+    expect(semaphore[:postgres_components]).to eq("SEMAPHORE_DB_")
+    expect(semaphore[:alias_env]).to eq("SEMAPHORE_DB_PASS" => "SEMAPHORE_DB_PASSWORD", "SEMAPHORE_DB" => "SEMAPHORE_DB_DATABASE")
+    expect(semaphore[:env]).to include("PGSSLMODE" => "disable")
+    expect(semaphore[:generate_secrets]).to include("SEMAPHORE_ADMIN_PASSWORD", "SEMAPHORE_ACCESS_KEY_ENCRYPTION")
+    expect(semaphore[:env].keys).not_to include("SEMAPHORE_DB_HOST", "SEMAPHORE_DB_PASS", "SEMAPHORE_ADMIN_PASSWORD", "SEMAPHORE_ACCESS_KEY_ENCRYPTION")
+  end
+
+  # Listmonk read its database from config.toml defaults (localhost:5432) and
+  # never builds its tables unless started with --install.
+  it "points Listmonk at the add-on and installs its schema on first start" do
+    listmonk = registry.find("listmonk")
+    expect(listmonk[:postgres_components]).to eq("LISTMONK_db__")
+    expect(listmonk[:env]).to include("LISTMONK_db__ssl_mode" => "disable", "LISTMONK_app__address" => "0.0.0.0:9000", "LISTMONK_ADMIN_USER" => "admin")
+    expect(listmonk[:generate_secrets]).to include("LISTMONK_ADMIN_PASSWORD")
+    expect(listmonk[:command]).to include("--install --idempotent --yes").and include("exec ./listmonk")
+  end
+
+  # Mattermost uses lib/pq, which demands SSL unless told otherwise
+  # ("pq: SSL is not enabled on the server").
+  it "turns off SSL for Mattermost's database connection" do
+    mattermost = registry.find("mattermost")
+    expect(mattermost[:env]).to include("PGSSLMODE" => "disable")
+    expect(mattermost[:env].keys).not_to include("MM_SQLSETTINGS_DATASOURCE")
+  end
+
+  # Maybe's entrypoint runs db:prepare, which aborts without secret_key_base.
+  it "gives Maybe a secret_key_base and runs it self-hosted" do
+    maybe = registry.find("maybe")
+    expect(maybe[:generate_secrets]).to include("SECRET_KEY_BASE")
+    expect(maybe[:env]).to include("SELF_HOSTED" => "true")
+  end
+
+  # Rallly validates its env at boot: SECRET_PASSWORD (32+ chars),
+  # SUPPORT_EMAIL and NEXT_PUBLIC_BASE_URL are required.
+  it "gives Rallly the settings its boot check requires" do
+    rallly = registry.find("rallly")
+    expect(rallly[:generate_secrets]).to include("SECRET_PASSWORD")
+    expect(rallly[:set_url]).to include("NEXT_PUBLIC_BASE_URL")
+    expect(rallly[:env]["SUPPORT_EMAIL"]).to match(/\A[^@\s]+@[^@\s]+\.[a-z]+\z/)
+  end
+
   # Home Assistant answers 400 to any proxied request unless its configuration.yaml
   # trusts the proxy (Caddy reaches it over a private Docker network). The start
   # command seeds that file on first boot only, then hands over to the image's /init.

@@ -5,23 +5,22 @@
 # tags: ansible, automation, devops, ci-cd
 # icon: automation
 # port: 3000
+# postgres_components: SEMAPHORE_DB_
+# alias_env: SEMAPHORE_DB_PASS=SEMAPHORE_DB_PASSWORD,SEMAPHORE_DB=SEMAPHORE_DB_DATABASE
+# generate_secrets: SEMAPHORE_ADMIN_PASSWORD,SEMAPHORE_ACCESS_KEY_ENCRYPTION
 
 services:
   semaphore:
     image: semaphoreui/semaphore:v2.19.17@sha256:008dacd9f1adbd92e8a048f1786ae1dd9bed2a352aca2eb30b9837de5706e7f7
     environment:
-      - SEMAPHORE_DB_USER=semaphore
-      - SEMAPHORE_DB_PASS=semaphore
-      - SEMAPHORE_DB_HOST=postgres
-      - SEMAPHORE_DB_PORT=5432
-      - SEMAPHORE_DB=semaphore
+      # SEMAPHORE_DB_HOST/PORT/USER/PASS and SEMAPHORE_DB come from the database add-on.
+      # lib/pq requires SSL by default; the add-on Postgres has none.
+      - PGSSLMODE=disable
       - SEMAPHORE_DB_DIALECT=postgres
       - SEMAPHORE_PLAYBOOK_PATH=/tmp/semaphore/
-      - SEMAPHORE_ADMIN_PASSWORD=changeme
       - SEMAPHORE_ADMIN_NAME=admin
       - SEMAPHORE_ADMIN_EMAIL=admin@localhost
       - SEMAPHORE_ADMIN=admin
-      - SEMAPHORE_ACCESS_KEY_ENCRYPTION=changeme-encryption-key
     ports:
       - "3000:3000"
     depends_on:
