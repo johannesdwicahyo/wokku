@@ -9,11 +9,20 @@
 # port: 9000
 # shared_engines: postgres
 # set_url: LISTMONK_app__root_url
-# generate_secrets: LISTMONK_app__admin_password
+# postgres_components: LISTMONK_db__
+# generate_secrets: LISTMONK_ADMIN_PASSWORD
 
 services:
   listmonk:
     image: listmonk/listmonk:v6.2.0@sha256:f535d59e14991337a9f2d570273685378ae86b0d7698c3e00da444e3bc205286
+    # Build (or upgrade) the tables, then serve; the admin comes from
+    # LISTMONK_ADMIN_USER/PASSWORD on first install.
+    command: ./listmonk --install --idempotent --yes --config '' && ./listmonk --upgrade --yes --config '' && exec ./listmonk --config ''
+    environment:
+      # LISTMONK_db__host/port/user/password/database come from the database add-on.
+      - LISTMONK_db__ssl_mode=disable
+      - LISTMONK_app__address=0.0.0.0:9000
+      - LISTMONK_ADMIN_USER=admin
     ports:
       - "9000:9000"
     depends_on:

@@ -287,7 +287,7 @@ RSpec.describe TemplateDeployer, "deep orchestration" do
   # Outline refuses to boot unless SECRET_KEY is exactly 64 hex chars (2026-11-03);
   # LibreChat wants CREDS_KEY as 64 hex and CREDS_IV as 32 hex.
   it "generates hex secrets of the length strict apps require" do
-    template = { repo: "https://github.com/x/y", generate_secrets: %w[SECRET_KEY CREDS_IV TOTP_VAULT_KEY] }
+    template = { repo: "https://github.com/x/y", generate_secrets: %w[SECRET_KEY CREDS_IV TOTP_VAULT_KEY SEMAPHORE_ACCESS_KEY_ENCRYPTION] }
 
     described_class.new(template: template, app_name: "hexapp", server: server, user: user).deploy!
 
@@ -296,6 +296,8 @@ RSpec.describe TemplateDeployer, "deep orchestration" do
     expect(env["CREDS_IV"]).to match(/\A\h{32}\z/)
     # Plausible: base64 of exactly 32 bytes.
     expect(Base64.strict_decode64(env["TOTP_VAULT_KEY"]).bytesize).to eq(32)
+    # Semaphore decodes its access key encryption key as base64.
+    expect(Base64.strict_decode64(env["SEMAPHORE_ACCESS_KEY_ENCRYPTION"]).bytesize).to eq(32)
   end
 
   it "generates a Laravel-format APP_KEY (base64: + 32 bytes)" do
